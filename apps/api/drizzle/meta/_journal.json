@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797897600000,
+      "tag": "0000_identity_business_foundation",
+      "breakpoints": true
+    }
+  ]
+}

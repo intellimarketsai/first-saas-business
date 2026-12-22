@@ -356,7 +356,7 @@ In the initial shared-database design, the same PostgreSQL database contains the
 
 Do not store raw database access tokens in ordinary application tables. Use a secrets manager/KMS where available, encrypt sensitive material, restrict access and rotate credentials.
 
-### 8.4 Tenant business data
+### 8.4 Tenant-owned business data
 A tenant database may contain products/categories, barcode mappings, sales/line items, payments, returns/refunds, stock movements/balances, purchase orders, goods receipts, suppliers/invoices, customers, expenses, financial records, tax data and automation records.
 
 Define schema ownership, indexes, constraints and retention policy per module.
@@ -855,15 +855,15 @@ These decisions are not yet final:
 4. TypeScript-only core vs all-Python core (one must own business logic).
 5. Offline runtime and sync implementation; Turso Sync/local SQLite remain candidates.
 6. Whether measured regulatory, isolation or operational needs justify dedicated databases for selected tenants.
-8. Conflict policy for multiple disconnected counters.
-9. Web/PWA vs Electron vs Tauri POS runtime.
-10. Hardware models to support first.
-11. Hosting provider and production region.
-12. Backup, retention and disaster recovery requirements.
-13. Payment integration provider and supported payment states.
-14. GST/accounting scope and expert validation.
-15. Pricing, onboarding and support model.
-16. Pilot success metrics and commercial readiness criteria.
+7. Conflict policy for multiple disconnected counters.
+8. Web/PWA vs Electron vs Tauri POS runtime.
+9. Hardware models to support first.
+10. Hosting provider and production region.
+11. Backup, retention and disaster recovery requirements.
+12. Payment integration provider and supported payment states.
+13. GST/accounting scope and expert validation.
+14. Pricing, onboarding and support model.
+15. Pilot success metrics and commercial readiness criteria.
 
 Record final decisions in ADRs and update this document when the direction changes.
 

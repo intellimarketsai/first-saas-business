@@ -24,7 +24,7 @@ test(
         ["provisioning-owner@example.test", "test-hash-not-for-production", "Verified Owner"]
       );
       const strangerResult = await pool.query(
-        "INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id",
+        "INSERT INTO users (email, password_hash, display_name) VALUES ($1, $2, $3) RETURNING id",
         ["provisioning-stranger@example.test", "test-hash-not-for-production", "Stranger"]
       );
 

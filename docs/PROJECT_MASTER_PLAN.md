@@ -306,11 +306,11 @@ The stack is a working proposal. Each critical component must pass a proof of co
 | Core API | TypeScript API layer | Authoritative business operations | Preferred; framework TBD |
 | AI/analytics | Python | AI orchestration, analysis and ML workers | Proposed |
 | Python API | FastAPI | Separate Python service if useful | Optional |
-| Primary DB | Turso/libSQL | Transactional application data | Under evaluation |
-| ORM | Drizzle ORM + Drizzle Kit | TypeScript schema/migrations | Proposed |
+| Primary DB | PostgreSQL | Initial cloud transactional application data | Selected for first implementation; validate with workload tests |
+| ORM | Drizzle ORM + Drizzle Kit | TypeScript schema/migrations | Selected for initial implementation |
 | Python DB layer | SQLAlchemy + Alembic | Python-owned schemas/services only | Optional |
 | Local data | SQLite/local-first DB | Offline POS | Requires prototype |
-| Sync | Turso Sync or validated alternative | Push/pull local changes | Requires conflict tests |
+| Sync | Turso Sync or validated alternative | Push/pull local changes | Separate offline proof of concept; not selected yet |
 | Cache/queue | Redis | Cache, locks or jobs if needed | Later |
 | Worker | Lightweight worker initially | Background tasks | To decide |
 | Analytics | SQL summaries initially; TiDB optional | Heavy analytics if justified | Not MVP dependency |
@@ -346,19 +346,13 @@ Start with one deployable core application and well-separated modules: identity/
 ### 8.1 Primary database requirements
 The primary database must support transactional correctness, constraints/indexes, concurrent cashier operations, safe migrations, backups/restore, tenant isolation, offline synchronisation, monitoring and data portability.
 
-Turso/libSQL is the current candidate, not an unconditional final decision. Benchmark realistic POS writes, concurrent counters, reports, sync and recovery.
+PostgreSQL is selected as the initial cloud transactional database. Benchmark realistic POS writes, concurrent counters, transaction boundaries, migrations, backup/restore and recovery before live retail use. Turso Sync/local SQLite remain candidates for a separate offline data layer, not an assumed replacement for the cloud system of record.
 
-### 8.2 Tenant model — open architecture decision
-The phrase “database per store” needs a precise business definition.
-
-Options:
-1. **Database per business/tenant:** one business database contains multiple branches/stores. Often simpler for cross-branch reporting and shared catalogues.
-2. **Database per physical store:** each branch has its own database. Stronger isolation but more complexity for cross-branch reporting, shared products, transfers and consolidated finance.
-
-Working preference: evaluate database-per-business with multiple stores represented inside that tenant database. Choose database-per-store only if isolation or offline requirements justify the added complexity.
+### 8.2 Tenant model — initial decision
+The **business** is the logical tenant. A business may contain multiple physical stores/branches. The initial implementation uses one shared PostgreSQL database with business-scoped rows and tenant-aware foreign keys. A database per business may be reconsidered only if measured isolation, regulatory, backup/restore or scaling requirements justify the operational overhead. A database per physical store is not the default because it complicates shared catalogues, transfers and consolidated reporting.
 
 ### 8.3 Platform/master data
-A platform-level database may contain tenant/business registry, store registry, user identity/membership references, subscription metadata, provisioning status, schema version/migration status, encrypted secret references and platform audit events.
+In the initial shared-database design, the same PostgreSQL database contains the user identity, business registry, store registry, membership, role/permission, subscription metadata and audit foundations. Platform-only administration must remain separated by explicit permissions and service boundaries.
 
 Do not store raw database access tokens in ordinary application tables. Use a secrets manager/KMS where available, encrypt sensitive material, restrict access and rotate credentials.
 

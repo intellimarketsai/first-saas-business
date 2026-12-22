@@ -34,14 +34,24 @@
 
 These are not omitted accidentally. Database and tenant decisions require a recorded architecture decision and a working proof of concept before business data is written.
 
+## Decisions recorded
+
+- Cloud-hosted, browser-first SaaS is the initial deployment direction.
+- The tenant boundary is the business; multiple stores/branches belong to one business.
+- Tenant identity must be resolved and enforced server-side. Client-supplied IDs are never authorization.
+- Physical database topology remains open pending a proof of concept; database-per-store is not assumed.
+- Hardware bridges, desktop apps and advanced offline sync are deferred until validated requirements justify them.
+
+See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding and access model](SAAS_ONBOARDING_AND_ACCESS.md).
+
 ## Next vertical slice
 
-1. Decide and record tenant boundary (business vs physical store).
-2. Test Turso/libSQL for transactional POS writes and concurrent counters; compare a conventional relational option if the proof of concept fails.
-3. Define the initial identity, business, store, product, sale and stock-movement schema.
-4. Implement migrations and repository/data-access layer.
-5. Implement authentication and server-side tenant/role enforcement.
-6. Implement product catalogue CRUD.
+1. Compare database options for transactional POS writes, concurrent counters, tenant isolation, migrations, backup/restore and operational cost.
+2. Record the database decision and define migrations for users, businesses, memberships, stores, roles/permissions and subscriptions.
+3. Implement secure authentication/session handling and atomic business/owner provisioning.
+4. Enforce server-derived tenant context and role/store authorization in the API.
+5. Add negative integration tests proving cross-business reads and writes are rejected.
+6. Implement product catalogue CRUD using the tenant-scoped data-access layer.
 7. Implement a sale command that atomically records sale lines, payment state and stock movements, with idempotency.
 8. Add unit, integration and browser tests before adding more modules.
 

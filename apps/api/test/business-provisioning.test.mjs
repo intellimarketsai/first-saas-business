@@ -52,6 +52,44 @@ test(
       assert.equal(context.roleKey, "owner");
       assertPermission(context, "billing.manage");
 
+
+      const cashierUser = await pool.query(
+        "INSERT INTO users (email, password_hash, display_name, email_verified_at) VALUES ($1, $2, $3, now()) RETURNING id",
+        ["provisioning-cashier@example.test", "test-hash-not-for-production", "Cashier"]
+      );
+      const cashierRole = await pool.query("SELECT id FROM roles WHERE key = 'cashier'");
+      const cashierMembership = await pool.query(
+        "INSERT INTO memberships (business_id, user_id, role_id, status, store_access_mode) VALUES ($1, $2, $3, 'active', 'selected_stores') RETURNING id",
+        [created.business.id, cashierUser.rows[0].id, cashierRole.rows[0].id]
+      );
+      const secondStore = await pool.query(
+        "INSERT INTO stores (business_id, code, name) VALUES ($1, $2, $3) RETURNING id",
+        [created.business.id, "BRANCH-2", "Second Store"]
+      );
+      await pool.query(
+        "INSERT INTO membership_store_access (business_id, membership_id, store_id) VALUES ($1, $2, $3)",
+        [created.business.id, cashierMembership.rows[0].id, created.store.id]
+      );
+
+      const cashierContext = await resolveBusinessContext(db, {
+        userId: cashierUser.rows[0].id,
+        businessId: created.business.id,
+        storeId: created.store.id
+      });
+      assert.equal(cashierContext.roleKey, "cashier");
+      assert.throws(
+        () => assertPermission(cashierContext, "billing.manage"),
+        (error) => error instanceof BusinessAccessDeniedError
+      );
+      await assert.rejects(
+        resolveBusinessContext(db, {
+          userId: cashierUser.rows[0].id,
+          businessId: created.business.id,
+          storeId: secondStore.rows[0].id
+        }),
+        (error) => error instanceof BusinessAccessDeniedError
+      );
+
       await assert.rejects(
         resolveBusinessContext(db, {
           userId: strangerResult.rows[0].id,

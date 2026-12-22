@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Branch:** `feat/production-foundation`  
+**Branch:** `feat/identity-business-foundation`  
 **Status:** Initial application shell and API service scaffolded; not production-ready.
 
 ## Repository strategy
@@ -18,15 +18,15 @@
 - Fastify TypeScript API service with app/server separation
 - API health endpoint at `GET /health`
 - Node test-runner smoke test for the API health endpoint
-- GitHub Actions workflow for typecheck, build and API test validation
+- GitHub Actions workflow configured for typecheck, build, PostgreSQL migrations and database integration tests
 - Environment template with no secrets
 - Basic TypeScript build/typecheck scripts
 
-## Deliberately not implemented yet
+## Not yet implemented or validated
 
 - Authentication and session management
 - Business/tenant/store provisioning
-- PostgreSQL schema and first SQL migration for users, businesses, stores, memberships, roles, permissions and audit events (added; not yet executed against a live database)
+- Live database provisioning and migration execution (schema, SQL migration and CI database test are added; CI result is pending)
 - Product catalogue and stock ledger
 - POS sales, payments, invoices and returns
 - Offline-first storage and synchronisation
@@ -56,7 +56,7 @@ See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding 
 
 1. Run the PostgreSQL concurrency, transaction, migration and backup/restore proof of concept before live retail use.
 2. Implement secure signup/login and atomic business + owner membership provisioning.
-4. Enforce server-derived tenant context and role/store authorization in the API.
+3. Enforce server-derived tenant context and role/store authorization in the API.
 5. Add negative integration tests proving cross-business reads and writes are rejected.
 6. Implement product catalogue CRUD using the tenant-scoped data-access layer.
 7. Implement a sale command that atomically records sale lines, payment state and stock movements, with idempotency.

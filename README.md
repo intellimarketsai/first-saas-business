@@ -104,3 +104,15 @@ See [docs/PROJECT_MASTER_PLAN.md](docs/PROJECT_MASTER_PLAN.md) for the detailed 
 ## Guiding Rule
 
 Build a dependable business system first. Add intelligence and autonomy on top of trustworthy business data and controlled operations — never at the expense of correctness.
+
+
+## Interactive MVP Demonstration
+
+A no-backend, no-external-API prototype is available in [`demo/index.html`](demo/index.html). It uses a fictional supermarket, Northstar Mart, to demonstrate connected POS, inventory, purchases, customers, reports and a guided product walkthrough.
+
+- Open `demo/index.html` in a modern browser.
+- Changes are stored in browser localStorage.
+- The Business Desk uses local rule-based calculations; it does not call an AI API.
+- This is a product demonstration, not production software.
+
+See [`demo/README.md`](demo/README.md) for usage instructions and limitations.

@@ -48,21 +48,23 @@ CREATE INDEX stores_business_active_idx ON stores (business_id, is_active);
 
 CREATE TABLE roles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  key varchar(80) NOT NULL UNIQUE,
+  key varchar(80) NOT NULL,
   name varchar(100) NOT NULL,
   description text,
   is_system boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX roles_key_unique ON roles (key);
 
 CREATE TABLE permissions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  key varchar(100) NOT NULL UNIQUE,
+  key varchar(100) NOT NULL,
   description text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX permissions_key_unique ON permissions (key);
 
 CREATE TABLE role_permissions (
   role_id uuid NOT NULL REFERENCES roles(id) ON DELETE CASCADE,

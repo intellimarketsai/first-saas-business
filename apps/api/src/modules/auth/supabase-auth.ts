@@ -23,14 +23,16 @@ export function createSupabaseAuth() {
       const { data, error } = await supabase.auth.getUser(accessToken);
       if (error || !data.user?.email) return null;
       const user: User = data.user;
+      const email = user.email;
+      if (!email) return null;
       const verifiedAt = user.email_confirmed_at ?? user.confirmed_at ?? null;
       return {
         id: user.id,
-        email: user.email,
+        email,
         displayName:
           (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
           (typeof user.user_metadata?.name === "string" && user.user_metadata.name) ||
-          user.email,
+          email,
         emailVerifiedAt: verifiedAt ? new Date(verifiedAt) : null
       };
     }

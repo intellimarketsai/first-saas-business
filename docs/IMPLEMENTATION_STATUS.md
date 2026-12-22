@@ -26,7 +26,7 @@
 
 - Authentication and session management
 - Business/tenant/store provisioning
-- Database schema, migrations and persistence
+- PostgreSQL schema and first SQL migration for users, businesses, stores, memberships, roles, permissions and audit events (added; not yet executed against a live database)
 - Product catalogue and stock ledger
 - POS sales, payments, invoices and returns
 - Offline-first storage and synchronisation
@@ -46,10 +46,16 @@ These are not omitted accidentally. Database and tenant decisions require a reco
 
 See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding and access model](SAAS_ONBOARDING_AND_ACCESS.md).
 
+## Database foundation added on feat/identity-business-foundation
+
+- PostgreSQL selected as the initial authoritative transactional database; see [ADR 0002](adr/0002-postgresql-and-drizzle.md).
+- Drizzle schema and a versioned initial SQL migration added for identity, tenant, store, role/permission, membership store scope and audit foundations.
+- A PostgreSQL connection factory and migration commands are configured. No live database has been provisioned and the migration has not yet been applied.
+
 ## Next vertical slice
 
-1. Compare database options for transactional POS writes, concurrent counters, tenant isolation, migrations, backup/restore and operational cost.
-2. Record the database decision and define migrations for users, businesses, memberships, stores, roles/permissions and subscriptions.
+1. Run the PostgreSQL concurrency, transaction, migration and backup/restore proof of concept before live retail use.
+2. Implement secure signup/login and atomic business + owner membership provisioning.
 3. Implement secure authentication/session handling and atomic business/owner provisioning.
 4. Enforce server-derived tenant context and role/store authorization in the API.
 5. Add negative integration tests proving cross-business reads and writes are rejected.

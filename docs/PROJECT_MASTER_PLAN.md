@@ -2,7 +2,7 @@
 
 **Repository:** intellimarketsai/first-saas-business  
 **Working product description:** AI-Powered Business Operating System (AI-BOS)  
-**Document status:** Living project plan — discovery/specification stage  
+**Document status:** Living project plan — implementation foundation underway  
 **Last updated:** 2026-12-22
 
 > This document is the working source of truth for what we intend to build, why we are building it, how we will research it, which technologies are under consideration, how the system should be designed, and in what order we will execute the work.
@@ -713,10 +713,10 @@ Phases are ordered by dependency. Assign dates and durations only after scope an
 
 ### Phase 1 — Technical proof of concepts and foundation
 - Confirm core backend ownership.
-- Test Turso/libSQL against POS transaction patterns.
-- Prototype offline local database and sync.
-- Test concurrent writes and conflict handling.
-- Decide tenant/database model.
+- Use PostgreSQL + Drizzle for the initial cloud transactional backend; validate concurrent POS transactions, migrations and backup/restore.
+- Keep Turso Sync/local SQLite as a separate offline proof of concept; test conflict handling before choosing an offline topology.
+- Use business-level tenancy with multiple stores per business and server-derived authorization.
+- Validate composite foreign-key constraints and add PostgreSQL RLS after transaction-scoped tenant context is implemented.
 - Create repository standards and CI.
 - Define initial domain model and security boundaries.
 - Create UX prototype.
@@ -859,9 +859,8 @@ These decisions are not yet final:
 2. Exact first customer segment and MVP workflows.
 3. Core backend framework and API conventions.
 4. TypeScript-only core vs all-Python core (one must own business logic).
-5. Turso suitability for primary transactional workload.
-6. Tenant database boundary: per business or per physical store.
-7. Offline runtime and sync implementation.
+5. Offline runtime and sync implementation; Turso Sync/local SQLite remain candidates.
+6. Whether measured regulatory, isolation or operational needs justify dedicated databases for selected tenants.
 8. Conflict policy for multiple disconnected counters.
 9. Web/PWA vs Electron vs Tauri POS runtime.
 10. Hardware models to support first.

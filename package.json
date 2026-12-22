@@ -8,7 +8,8 @@
     "dev:web": "pnpm --filter @ai-bos/web dev",
     "dev:api": "pnpm --filter @ai-bos/api dev",
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @ai-bos/api test"
   },
   "engines": {
     "node": ">=20"

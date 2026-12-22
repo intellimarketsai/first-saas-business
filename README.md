@@ -63,9 +63,9 @@ The current proposed direction, subject to proof-of-concept testing:
 - **Frontend:** TypeScript, React, Next.js, Tailwind CSS, shadcn/ui
 - **Core API:** TypeScript API layer with authoritative business logic
 - **AI and analytics:** Python; FastAPI only where a separate service boundary is useful
-- **Primary database:** Turso/libSQL under evaluation
-- **ORM/migrations:** Drizzle ORM/Drizzle Kit; SQLAlchemy/Alembic only for Python-owned schemas
-- **Offline POS:** local-first architecture; evaluate Turso Sync/local SQLite, conflict handling and device support
+- **Primary database:** PostgreSQL for the initial cloud transactional backend; shared database with business-scoped rows
+- **ORM/migrations:** Drizzle ORM/Drizzle Kit with versioned SQL migrations
+- **Offline POS:** local-first architecture remains a separate proof of concept; evaluate Turso Sync/local SQLite, conflict handling and device support before selecting an offline topology
 - **Cache/background jobs:** Redis and workers when justified; keep the first prototype simple
 - **Data/ML:** Pandas and scikit-learn for initial analysis and baseline models
 - **Mobile:** React Native when a validated use case requires it
@@ -97,7 +97,7 @@ Provider plans, free-tier quotas, regions and compatibility can change. Verify c
 
 **Current stage: Production foundation scaffolded; core domain implementation is next.**
 
-The `feat/production-foundation` branch contains a separate real-application workspace under `apps/`: a responsive Next.js web shell and a TypeScript Fastify API with a health endpoint. This is an initial scaffold only; it has not yet been built, tested or deployed. It has no authentication or persistent business database.
+The `feat/identity-business-foundation` branch extends the real-application workspace under `apps/` with a PostgreSQL/Drizzle identity and tenant schema, an initial migration, local Docker PostgreSQL setup and CI integration tests. Authentication and tenant-aware API authorization are still pending; the migration and CI workflow must pass before this foundation is considered validated.
 
 This repository is the source of truth for product definition, technical decisions, project planning and implementation documentation. The product is not represented as production-ready.
 

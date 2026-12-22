@@ -95,21 +95,29 @@ export const stores = pgTable(
   ]
 );
 
-export const roles = pgTable("roles", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  key: varchar("key", { length: 80 }).notNull().unique(),
-  name: varchar("name", { length: 100 }).notNull(),
-  description: text("description"),
-  isSystem: boolean("is_system").notNull().default(true),
-  ...timestamps()
-});
+export const roles = pgTable(
+  "roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: varchar("key", { length: 80 }).notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    description: text("description"),
+    isSystem: boolean("is_system").notNull().default(true),
+    ...timestamps()
+  },
+  (table) => [uniqueIndex("roles_key_unique").on(table.key)]
+);
 
-export const permissions = pgTable("permissions", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  key: varchar("key", { length: 100 }).notNull().unique(),
-  description: text("description"),
-  ...timestamps()
-});
+export const permissions = pgTable(
+  "permissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: varchar("key", { length: 100 }).notNull(),
+    description: text("description"),
+    ...timestamps()
+  },
+  (table) => [uniqueIndex("permissions_key_unique").on(table.key)]
+);
 
 export const rolePermissions = pgTable(
   "role_permissions",

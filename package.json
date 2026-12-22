@@ -1,0 +1,16 @@
+{
+  "name": "business-operating-system",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ai-bos/web --filter @ai-bos/api dev",
+    "dev:web": "pnpm --filter @ai-bos/web dev",
+    "dev:api": "pnpm --filter @ai-bos/api dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

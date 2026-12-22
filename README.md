@@ -95,7 +95,9 @@ Provider plans, free-tier quotas, regions and compatibility can change. Verify c
 
 ## Project Status
 
-**Current stage: Discovery and specification.**
+**Current stage: Production foundation scaffolded; core domain implementation is next.**
+
+The `feat/production-foundation` branch contains a separate real-application workspace under `apps/`: a responsive Next.js web shell and a TypeScript Fastify API with a health endpoint. This is an initial scaffold only; it has not yet been built, tested or deployed. It has no authentication or persistent business database.
 
 This repository is the source of truth for product definition, technical decisions, project planning and implementation documentation. The product is not represented as production-ready.
 

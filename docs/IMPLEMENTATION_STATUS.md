@@ -1,70 +1,65 @@
 # Implementation Status
 
-**Branch:** `feat/identity-business-foundation`  
-**Status:** Initial application shell and API service scaffolded; not production-ready.
+**Branch:** `feat/turso-supabase-foundation`  
+**Status:** Turso/Supabase architecture migration in progress; not production-ready.
 
 ## Repository strategy
 
-- Keep the no-API product demonstration in `demo/` unchanged.
+- Preserve the no-API demonstration in `demo/` unchanged.
 - Build the real application separately under `apps/`.
 - Keep one authoritative TypeScript backend for business operations.
-- Keep AI/analytics as a later, separately bounded capability.
-- Start as a modular monolith; do not introduce microservices prematurely.
+- Start as a modular monolith.
+- Use one shared Turso database with business-scoped rows for the initial customer cohort.
 
-## Implemented in this foundation slice
+## Current architecture decision
 
-- pnpm workspace
-- Next.js responsive web application shell
-- Fastify TypeScript API service with app/server separation
-- API health endpoint at `GET /health`
-- Node test-runner smoke test for the API health endpoint
-- GitHub Actions workflow configured for typecheck, build, PostgreSQL migrations and database integration tests
-- Environment template with no secrets
-- Basic TypeScript build/typecheck scripts
+- Frontend: Next.js, React and TypeScript.
+- API/business logic: Fastify and TypeScript.
+- Authentication: Supabase Auth. Passwords, email verification and auth sessions remain in Supabase; never store passwords or raw access tokens in Turso.
+- Operational database: Turso/libSQL with Drizzle ORM.
+- Analytics: generate initial reports from Turso. TiDB is deferred until a separate analytical read model is justified.
+- AI: later, with deterministic business records remaining the source of truth.
 
-## Not yet implemented or validated
+## Implemented foundation before this migration
 
-- Authentication and session management
-- Business provisioning HTTP endpoint and authentication/session management
-- Production database provisioning, migration rollout, backup/restore and operational monitoring
-- Product catalogue and stock ledger
-- POS sales, payments, invoices and returns
-- Offline-first storage and synchronisation
-- Hardware integrations
-- Financial/accounting workflows
-- AI and automation
+- pnpm workspace, Next.js shell and Fastify API shell.
+- Business, store, membership, role/permission and audit-event domain design.
+- Business provisioning and server-side membership/store permission resolution logic.
+- A no-API fictional supermarket demo in `demo/`, which must remain intact.
 
-These are not omitted accidentally. Authentication, authorization and a live database migration must be validated before business data is written.
+## Migration work in progress
 
-## Decisions recorded
+- Replace PostgreSQL-specific Drizzle schema/driver/migrations with Turso/libSQL.
+- Replace PostgreSQL local development and CI assumptions.
+- Introduce server-side Supabase token verification.
+- Update business provisioning to link verified Supabase identities to Turso profile rows.
+- Keep the existing tenant and permission model, adapted to SQLite/libSQL constraints.
 
-- Cloud-hosted, browser-first SaaS is the initial deployment direction.
-- The tenant boundary is the business; multiple stores/branches belong to one business.
-- Tenant identity must be resolved and enforced server-side. Client-supplied IDs are never authorization.
-- Initial database direction is a shared PostgreSQL database with business-scoped rows; separate databases per tenant remain a future option only if measured requirements justify them.
-- Hardware bridges, desktop apps and advanced offline sync are deferred until validated requirements justify them.
+## Product rules
 
-See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding and access model](SAAS_ONBOARDING_AND_ACCESS.md).
+- The business is the tenant; stores/branches belong to a business.
+- Supabase verifies identity. Turso owns application profile, business and operational data.
+- Never trust client-supplied user_id, business_id or store_id as authorization. Resolve membership and permissions on the server.
+- Record every stock movement; opening/closing is a daily operations event, not a substitute for per-sale inventory writes.
+- TiDB is not part of the first-customer deployment. Do not add a dual-write path.
+- Scheduled reminders and actual user-confirmed opening/closing events are distinct records.
 
-## Database foundation added on feat/identity-business-foundation
+## Not production-ready
 
-- PostgreSQL selected as the initial authoritative transactional database; see [ADR 0002](adr/0002-postgresql-and-drizzle.md).
-- Drizzle schema and a versioned initial SQL migration added for identity, tenant, store, role/permission, membership store scope and audit foundations.
-- A PostgreSQL connection factory, Drizzle migration commands and Docker-based local database are configured.
-- Atomic business workspace provisioning creates the business, initial store, active owner membership and audit event in one transaction.
-- Business context resolver verifies active membership, business/store ownership and store-level access; role permissions are resolved server-side.
-- GitHub Actions passed typecheck, production build, PostgreSQL migration and all three API/database integration tests on the validated code revision.
+- Authentication routes and full Supabase identity-to-profile provisioning.
+- Business provisioning HTTP route and complete authorization middleware.
+- POS, stock ledger, purchases, daily opening/closing and report modules.
+- Offline synchronization and multi-counter conflict/reconciliation policy.
+- Production secrets, backups, restore drills, monitoring and deployment validation.
 
-## Next vertical slice
+## Next vertical slices
 
-1. Run the PostgreSQL concurrency, transaction, migration and backup/restore proof of concept before live retail use.
-2. Implement secure signup/login and atomic business + owner membership provisioning.
-3. Enforce server-derived tenant context and role/store authorization in the API.
-5. Add negative integration tests proving cross-business reads and writes are rejected.
-6. Implement product catalogue CRUD using the tenant-scoped data-access layer.
-7. Implement a sale command that atomically records sale lines, payment state and stock movements, with idempotency.
-8. Add unit, integration and browser tests before adding more modules.
+1. Finish Turso schema, migration, client and CI conversion; run SQLite/libSQL integration tests.
+2. Add Supabase token verification and an authenticated identity/profile upsert.
+3. Expose business workspace provisioning using only the verified server-side user identity.
+4. Add products and a stock movement ledger.
+5. Add atomic, idempotent sale commands and concurrency tests.
+6. Add daily opening/closing events and configurable store schedules.
+7. Generate reports from operational records; revisit TiDB only after measuring query/data needs.
 
-## Safety note
-
-Do not use this scaffold for live retail transactions. It has no persistence, authentication, authorisation, backups, accounting controls or production deployment configuration.
+Do not use this scaffold for live retail transactions until the security, concurrency, backup/restore and operational validation above is complete.

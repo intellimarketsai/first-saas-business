@@ -63,9 +63,11 @@ The current proposed direction, subject to proof-of-concept testing:
 - **Frontend:** TypeScript, React, Next.js, Tailwind CSS, shadcn/ui
 - **Core API:** TypeScript API layer with authoritative business logic
 - **AI and analytics:** Python; FastAPI only where a separate service boundary is useful
-- **Primary database:** PostgreSQL for the initial cloud transactional backend; shared database with business-scoped rows
-- **ORM/migrations:** Drizzle ORM/Drizzle Kit with versioned SQL migrations
-- **Offline POS:** local-first architecture remains a separate proof of concept; evaluate Turso Sync/local SQLite, conflict handling and device support before selecting an offline topology
+- **Authentication:** Supabase Auth; credentials, email verification and sessions remain in Supabase
+- **Primary operational database:** shared Turso/libSQL database with business-scoped rows for the initial customer cohort
+- **ORM/migrations:** Drizzle ORM/Drizzle Kit with libSQL migrations
+- **Analytics:** initial reports from Turso; TiDB deferred until a separate analytical read model is justified
+- **Offline POS:** local-first architecture remains a separate proof of concept; do not assume cloud Turso alone solves offline billing or multi-counter conflict handling
 - **Cache/background jobs:** Redis and workers when justified; keep the first prototype simple
 - **Data/ML:** Pandas and scikit-learn for initial analysis and baseline models
 - **Mobile:** React Native when a validated use case requires it
@@ -95,9 +97,9 @@ Provider plans, free-tier quotas, regions and compatibility can change. Verify c
 
 ## Project Status
 
-**Current stage: Identity and tenant database foundation in progress; authentication and provisioning are next.**
+**Current stage: Migrating the identity/tenant foundation to Supabase Auth + Turso/libSQL; not production-ready.**
 
-The `feat/identity-business-foundation` branch extends the real-application workspace under `apps/` with a PostgreSQL/Drizzle identity and tenant schema, an initial migration, local Docker PostgreSQL setup and CI integration tests. Authentication and tenant-aware API authorization are still pending; the migration and CI workflow must pass before this foundation is considered validated.
+The `feat/turso-supabase-foundation` branch is the active migration path. It replaces the PostgreSQL-specific foundation with Supabase Auth for identity and Turso/libSQL + Drizzle for operational data. Business provisioning, tenant authorization, retail transactions, offline behavior, backups and production deployment still require implementation and validation.
 
 This repository is the source of truth for product definition, technical decisions, project planning and implementation documentation. The product is not represented as production-ready.
 

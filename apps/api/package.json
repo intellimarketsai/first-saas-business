@@ -14,14 +14,14 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "@supabase/supabase-js": "^2.57.0",
     "drizzle-orm": "^0.44.7",
     "dotenv": "^16.4.7",
-    "fastify": "^5.2.0",
-    "pg": "^8.16.3"
+    "fastify": "^5.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "@types/pg": "^8.15.5",
     "drizzle-kit": "^0.31.4",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"

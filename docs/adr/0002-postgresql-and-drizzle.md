@@ -1,41 +1,43 @@
-# ADR 0002: Initial relational database direction
+# ADR 0002: Turso/libSQL and Drizzle as the initial operational database
 
-- **Status:** Accepted for the first production implementation; subject to a focused workload proof of concept before live retail use.
+- **Status:** Accepted for the initial customer phase; validate concurrency, sync and recovery before live retail use.
 - **Date:** 2026-12-22
 
 ## Decision
 
-Use managed PostgreSQL as the authoritative transactional database for the initial cloud SaaS backend, with Drizzle ORM and versioned SQL migrations.
+Use a shared Turso/libSQL database as the authoritative operational database for the first customer cohort, with Drizzle ORM and versioned SQL migrations. Supabase Auth is the identity provider. The business is the logical tenant boundary; stores are branches within a business.
 
-The initial deployment uses a shared PostgreSQL cluster/database with business-scoped rows. The business is the logical tenant boundary; a store is a branch inside that tenant. The application must derive tenant context from authenticated membership and scope every query and mutation accordingly.
+Turso stores application profile records, businesses, stores, memberships, roles, permissions, operational records and audit events. Supabase Auth stores and verifies credentials, email confirmation and authentication sessions. Do not duplicate passwords or Supabase session tokens in Turso.
 
-## Why PostgreSQL first
+TiDB is deferred. It may be introduced later as an analytical read model after a reliable, replayable change/data-export pipeline exists and reporting workloads justify the additional system.
 
-- Retail operations need relational constraints and multi-row transactions across sales, sale lines, payments and stock movements.
-- PostgreSQL provides mature transaction semantics, foreign keys, unique constraints and row-level security policies.
-- Conventional PostgreSQL operations make backups, restores, migration workflows and local development well understood.
-- Drizzle supports PostgreSQL and SQL migrations while keeping schema and queries in TypeScript.
+## Why this is appropriate for the initial phase
 
-## Why not Turso as the primary transactional store yet
+- A shared database is operationally simpler for a small first cohort than one database per shop.
+- Drizzle keeps database access typed and supports libSQL.
+- Supabase Auth avoids building password storage, email verification and session lifecycle ourselves.
+- Deferring TiDB avoids operating a second database and a cross-database consistency pipeline before there is a demonstrated need.
 
-Turso/libSQL remains a valid candidate for a future local/offline or distributed edge data layer. However, its newer Turso Sync product and the older libSQL Embedded Replicas are distinct approaches. We should not select a sync topology before we have measured offline POS requirements, conflict semantics, concurrent-counter behavior and reconciliation.
+## Required safeguards
 
-We will run a focused proof of concept before live transactions to validate:
-- concurrent sale writes from multiple counters;
-- atomic sale + payment-state + stock-ledger writes;
-- idempotent retries;
-- tenant-aware unique and foreign-key constraints;
-- backup/restore and migration behavior;
-- connection pooling and expected deployment-region latency.
+- Every business-owned row must carry a business_id or be reachable only through a parent whose business_id is validated.
+- Composite foreign keys must prevent cross-business store and membership references.
+- The API must verify Supabase access tokens server-side and derive user identity from the verified token. Never accept a user ID as proof of identity from request JSON.
+- Every business query and mutation must be scoped through a server-resolved active membership and permission context.
+- Use database transactions for each sale command, including sale header, lines, payment state and stock ledger movements.
+- Use idempotency keys for retryable commands.
+- Do not treat scheduled opening/closing reminders as proof that a store actually opened or closed. Record user-confirmed operational events separately.
+- Keep money in integer paise and define quantity precision and tax rounding explicitly.
 
-## Tenant isolation requirements
+## Validation required before live retail use
 
-- Every business-owned table includes a business_id or is reachable only through a parent whose business_id is validated.
-- Composite foreign keys must prevent a row in one business from referencing a store or membership in another business.
-- All data-access methods require a server-resolved tenant context.
-- PostgreSQL row-level security should be added as defense in depth once the connection/transaction layer reliably sets transaction-local user and business context. It does not replace application authorization.
-- The runtime database role must not own protected tables or have BYPASSRLS privileges when RLS is enabled.
+- Concurrent writes from multiple counters and stock contention behavior.
+- Atomic sale + payment-state + stock-ledger writes and rollback.
+- Idempotent retries after timeout or network interruption.
+- Tenant isolation and cross-business constraint tests.
+- Migration, backup/restore and recovery drills.
+- Offline behavior and reconciliation, if offline billing is enabled.
 
 ## Consequences
 
-We can implement identity, businesses, memberships, stores and future POS modules against a mature relational baseline. The initial topology is not database-per-store or database-per-branch. Revisit per-tenant databases only if measured isolation, regulatory, backup/restore or scaling requirements justify the operational overhead.
+The first implementation has one shared Turso database with business-scoped rows. Do not introduce TiDB until measured reporting scale requires it. Turso is the operational source of truth; any future analytical store is a derived read model, never a second writer for inventory or money.

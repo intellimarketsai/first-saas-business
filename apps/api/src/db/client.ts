@@ -1,23 +1,22 @@
-import { Pool } from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { createClient } from "@libsql/client";
+import { drizzle } from "drizzle-orm/libsql";
 import { schema } from "./schema.js";
 
-export function createDatabase(databaseUrl = process.env.DATABASE_URL) {
-  if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required to connect to PostgreSQL.");
+export function createDatabase(
+  url = process.env.TURSO_DATABASE_URL,
+  authToken = process.env.TURSO_AUTH_TOKEN
+) {
+  if (!url) {
+    throw new Error("TURSO_DATABASE_URL is required to connect to Turso.");
   }
 
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    max: 10,
-    ssl:
-      process.env.NODE_ENV === "production"
-        ? { rejectUnauthorized: true }
-        : undefined
+  const client = createClient({
+    url,
+    authToken: authToken || undefined
   });
 
   return {
-    db: drizzle({ client: pool, schema }),
-    close: () => pool.end()
+    db: drizzle(client, { schema }),
+    close: () => client.close()
   };
 }

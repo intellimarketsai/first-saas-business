@@ -15,8 +15,10 @@
 
 - pnpm workspace
 - Next.js responsive web application shell
-- Fastify TypeScript API service
+- Fastify TypeScript API service with app/server separation
 - API health endpoint at `GET /health`
+- Node test-runner smoke test for the API health endpoint
+- GitHub Actions workflow for typecheck, build and API test validation
 - Environment template with no secrets
 - Basic TypeScript build/typecheck scripts
 

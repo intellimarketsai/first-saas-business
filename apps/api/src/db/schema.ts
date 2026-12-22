@@ -15,10 +15,12 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-const timestamps = {
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
-};
+function timestamps() {
+  return {
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow()
+  };
+}
 
 export const membershipStatus = pgEnum("membership_status", [
   "invited",
@@ -41,7 +43,7 @@ export const users = pgTable(
     displayName: varchar("display_name", { length: 160 }).notNull(),
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     isActive: boolean("is_active").notNull().default(true),
-    ...timestamps
+    ...timestamps()
   },
   (table) => [
     uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`)
@@ -60,11 +62,10 @@ export const businesses = pgTable(
     currencyCode: char("currency_code", { length: 3 }).notNull().default("INR"),
     timeZone: varchar("time_zone", { length: 80 }).notNull().default("Asia/Kolkata"),
     isActive: boolean("is_active").notNull().default(true),
-    ...timestamps
+    ...timestamps()
   },
   (table) => [
-    uniqueIndex("businesses_slug_unique").on(table.slug),
-    uniqueIndex("businesses_id_created_by_unique").on(table.id, table.createdByUserId)
+    uniqueIndex("businesses_slug_unique").on(table.slug)
   ]
 );
 
@@ -85,7 +86,7 @@ export const stores = pgTable(
     countryCode: char("country_code", { length: 2 }).notNull().default("IN"),
     timeZone: varchar("time_zone", { length: 80 }).notNull().default("Asia/Kolkata"),
     isActive: boolean("is_active").notNull().default(true),
-    ...timestamps
+    ...timestamps()
   },
   (table) => [
     uniqueIndex("stores_business_code_unique").on(table.businessId, table.code),
@@ -100,14 +101,14 @@ export const roles = pgTable("roles", {
   name: varchar("name", { length: 100 }).notNull(),
   description: text("description"),
   isSystem: boolean("is_system").notNull().default(true),
-  ...timestamps
+  ...timestamps()
 });
 
 export const permissions = pgTable("permissions", {
   id: uuid("id").primaryKey().defaultRandom(),
   key: varchar("key", { length: 100 }).notNull().unique(),
   description: text("description"),
-  ...timestamps
+  ...timestamps()
 });
 
 export const rolePermissions = pgTable(
@@ -147,7 +148,7 @@ export const memberships = pgTable(
       onDelete: "set null"
     }),
     joinedAt: timestamp("joined_at", { withTimezone: true }),
-    ...timestamps
+    ...timestamps()
   },
   (table) => [
     uniqueIndex("memberships_business_user_unique").on(table.businessId, table.userId),

@@ -9,6 +9,20 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: aibos_test
+          POSTGRES_USER: aibos
+          POSTGRES_PASSWORD: aibos_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aibos -d aibos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,7 +37,7 @@ jobs:
         with:
           node-version: 22
 
-      # A lockfile will be committed when the database and dependency baseline is selected.
+      # A lockfile will be committed after the dependency baseline is stabilized.
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
@@ -33,5 +47,12 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Test API
+      - name: Apply database migrations
+        run: pnpm --filter @ai-bos/api db:migrate
+        env:
+          DATABASE_URL: postgres://aibos:aibos_test_password@localhost:5432/aibos_test
+
+      - name: Test API and database constraints
         run: pnpm test
+        env:
+          DATABASE_URL: postgres://aibos:aibos_test_password@localhost:5432/aibos_test

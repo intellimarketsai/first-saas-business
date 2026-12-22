@@ -26,7 +26,7 @@
 
 - Authentication and session management
 - Business provisioning HTTP endpoint and authentication/session management
-- Live database provisioning and migration execution (schema, SQL migration and CI database test are added; CI result is pending)
+- Production database provisioning, migration rollout, backup/restore and operational monitoring
 - Product catalogue and stock ledger
 - POS sales, payments, invoices and returns
 - Offline-first storage and synchronisation
@@ -51,9 +51,9 @@ See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding 
 - PostgreSQL selected as the initial authoritative transactional database; see [ADR 0002](adr/0002-postgresql-and-drizzle.md).
 - Drizzle schema and a versioned initial SQL migration added for identity, tenant, store, role/permission, membership store scope and audit foundations.
 - A PostgreSQL connection factory, Drizzle migration commands and Docker-based local database are configured.
-- Atomic business workspace provisioning service creates the business, initial store, active owner membership and audit event in one transaction.
+- Atomic business workspace provisioning creates the business, initial store, active owner membership and audit event in one transaction.
 - Business context resolver verifies active membership, business/store ownership and store-level access; role permissions are resolved server-side.
-- CI is configured to run the PostgreSQL migration and tests for tenant-aware constraints and business provisioning. Its result is pending.
+- GitHub Actions passed typecheck, production build, PostgreSQL migration and all three API/database integration tests on the validated code revision.
 
 ## Next vertical slice
 

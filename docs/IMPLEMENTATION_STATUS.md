@@ -34,14 +34,14 @@
 - Financial/accounting workflows
 - AI and automation
 
-These are not omitted accidentally. Database and tenant decisions require a recorded architecture decision and a working proof of concept before business data is written.
+These are not omitted accidentally. Authentication, authorization and a live database migration must be validated before business data is written.
 
 ## Decisions recorded
 
 - Cloud-hosted, browser-first SaaS is the initial deployment direction.
 - The tenant boundary is the business; multiple stores/branches belong to one business.
 - Tenant identity must be resolved and enforced server-side. Client-supplied IDs are never authorization.
-- Physical database topology remains open pending a proof of concept; database-per-store is not assumed.
+- Initial database direction is a shared PostgreSQL database with business-scoped rows; separate databases per tenant remain a future option only if measured requirements justify them.
 - Hardware bridges, desktop apps and advanced offline sync are deferred until validated requirements justify them.
 
 See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding and access model](SAAS_ONBOARDING_AND_ACCESS.md).
@@ -56,7 +56,6 @@ See [ADR 0001](adr/0001-cloud-saas-and-tenant-boundary.md) and [SaaS onboarding 
 
 1. Run the PostgreSQL concurrency, transaction, migration and backup/restore proof of concept before live retail use.
 2. Implement secure signup/login and atomic business + owner membership provisioning.
-3. Implement secure authentication/session handling and atomic business/owner provisioning.
 4. Enforce server-derived tenant context and role/store authorization in the API.
 5. Add negative integration tests proving cross-business reads and writes are rejected.
 6. Implement product catalogue CRUD using the tenant-scoped data-access layer.

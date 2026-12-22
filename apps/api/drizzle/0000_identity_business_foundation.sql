@@ -1,5 +1,3 @@
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
 CREATE TYPE membership_status AS ENUM ('invited', 'active', 'suspended', 'removed');
 CREATE TYPE store_access_mode AS ENUM ('all_stores', 'selected_stores');
 
@@ -24,8 +22,7 @@ CREATE TABLE businesses (
   time_zone varchar(80) NOT NULL DEFAULT 'Asia/Kolkata',
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT businesses_id_created_by_unique UNIQUE (id, created_by_user_id)
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX businesses_slug_unique ON businesses (slug);
 

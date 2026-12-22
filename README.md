@@ -95,7 +95,7 @@ Provider plans, free-tier quotas, regions and compatibility can change. Verify c
 
 ## Project Status
 
-**Current stage: Production foundation scaffolded; core domain implementation is next.**
+**Current stage: Identity and tenant database foundation in progress; authentication and provisioning are next.**
 
 The `feat/identity-business-foundation` branch extends the real-application workspace under `apps/` with a PostgreSQL/Drizzle identity and tenant schema, an initial migration, local Docker PostgreSQL setup and CI integration tests. Authentication and tenant-aware API authorization are still pending; the migration and CI workflow must pass before this foundation is considered validated.
 

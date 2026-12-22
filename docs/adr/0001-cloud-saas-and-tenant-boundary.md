@@ -1,6 +1,6 @@
 # ADR 0001: Cloud SaaS deployment and tenant boundary
 
-- **Status:** Accepted as the initial product direction; database topology remains open.
+- **Status:** Accepted. Initial database implementation is a shared PostgreSQL database with business-scoped rows; see [ADR 0002](0002-postgresql-and-drizzle.md).
 - **Date:** 2026-12-22
 - **Decision owners:** Product and engineering
 
@@ -66,7 +66,7 @@ Payment-provider callbacks and subscription changes must be verified server-side
 
 ## Open decisions
 
-- Shared database with tenant keys versus database-per-business.
+- Whether measured growth, regulatory or backup/restore needs eventually justify separate databases for selected tenants.
 - Final authentication/session provider and credential policy.
 - Subscription provider, plans, taxes and invoicing behavior.
 - Data residency, backup/restore and retention requirements.

@@ -438,7 +438,8 @@ export const saleReturns = sqliteTable("sale_returns", {
     columns: [table.businessId, table.storeId, table.saleId],
     foreignColumns: [sales.businessId, sales.storeId, sales.id]
   }).onDelete("restrict"),
-  index("sale_returns_sale_created_idx").on(table.businessId, table.storeId, table.saleId, table.createdAt)
+  index("sale_returns_sale_created_idx").on(table.businessId, table.storeId, table.saleId, table.createdAt),
+  uniqueIndex("sale_returns_one_void_per_sale").on(table.businessId, table.storeId, table.saleId).where(sql`${table.returnType} = 'void'`)
 ]);
 
 export const saleReturnItems = sqliteTable("sale_return_items", {

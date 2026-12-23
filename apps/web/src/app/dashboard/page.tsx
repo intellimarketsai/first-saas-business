@@ -26,14 +26,14 @@ const quickLinks = [
 ];
 
 export default function DashboardPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
   const [date, setDate] = useState("");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    if (!businessId || !storeId) return;
+    if (!businessId || !storeId || !permissions.includes("reports.read")) { setSummary(null); return; }
     setLoading(true); setError("");
     try {
       const query = date ? `?date=${encodeURIComponent(date)}` : "";
@@ -41,13 +41,14 @@ export default function DashboardPage() {
       setSummary(result.summary);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load daily report."); }
     finally { setLoading(false); }
-  }, [businessId, storeId, date]);
+  }, [businessId, storeId, date, permissions]);
   useEffect(() => { load(); }, [load]);
 
   return <DashboardShell title="Overview" description="Your store's operational workspace and daily performance.">
     <div className="dashboard-welcome"><div><div className="eyebrow light">BUSINESS WORKSPACE</div><h2>Good operations start<br />with reliable records.</h2><p>Sales, inventory, customers and daily cash operations in one place.</p></div><div className="welcome-symbol">B<span>OS</span></div></div>
     <div className="section-heading"><div><div className="eyebrow">DAILY PERFORMANCE</div><h2>Store summary</h2></div><div className="report-controls"><label><span>Business date</span><input type="date" value={date || summary?.businessDate || ""} onChange={(e) => setDate(e.target.value)} /></label><button className="secondary-button" onClick={load} disabled={loading}>Refresh</button></div></div>
     {error && <div className="inline-error">{error}</div>}
+    {!permissions.includes("reports.read") && <div className="panel"><p className="helper-text">Daily reporting access is not assigned to your role.</p></div>}
     {summary && <><div className="report-status"><span className={summary.session?.status === "open" ? "status-dot open" : "status-dot"} />{summary.session ? `Store day ${summary.session.status}` : "No store-day session recorded"} · {summary.businessDate}</div>
       <div className="metric-grid report-metrics">
         <div className="metric-card"><span>Sales total</span><strong>{money(summary.salesTotalMinor)}</strong><small>{summary.salesCount} sales</small></div>

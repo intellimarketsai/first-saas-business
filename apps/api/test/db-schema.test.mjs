@@ -10,7 +10,7 @@ test("Turso migration seeds roles and blocks cross-business store assignments", 
     const roles = await client.execute("SELECT count(*) AS count FROM roles");
     const permissions = await client.execute("SELECT count(*) AS count FROM permissions");
     assert.equal(Number(roles.rows[0].count), 5);
-    assert.equal(Number(permissions.rows[0].count), 12);
+    assert.equal(Number(permissions.rows[0].count), 13);
 
     const userA = randomUUID();
     const userB = randomUUID();

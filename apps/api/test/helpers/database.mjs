@@ -12,7 +12,7 @@ export async function createTestDatabase() {
   try {
     const migrationsDirectory = fileURLToPath(new URL("../../drizzle", import.meta.url));
     const migrationFiles = (await readdir(migrationsDirectory))
-      .filter((file) => /^\\d+_.*\\.sql$/.test(file))
+      .filter((file) => file.endsWith(".sql") && /^\d+_/.test(file))
       .sort();
     for (const file of migrationFiles) {
       const migrationSql = await readFile(join(migrationsDirectory, file), "utf8");

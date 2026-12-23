@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "pnpm build && node --test --test-concurrency=1 test/*.test.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "pnpm build && node dist/db/migrate.js",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {

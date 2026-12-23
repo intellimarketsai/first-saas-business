@@ -211,6 +211,11 @@ export async function updateProduct(db: any, context: RetailBusinessContext, pro
       eq(products.id, productId), eq(products.businessId, context.businessId)
     )).limit(1);
     if (!existing) throw new CatalogueValidationError("Product not found in this business.");
+    const [skuOwner] = await tx.select({ id: products.id }).from(products).where(and(
+      eq(products.businessId, context.businessId),
+      sql`lower(${products.sku}) = ${sku.toLowerCase()}`
+    )).limit(1);
+    if (skuOwner && skuOwner.id !== productId) throw new InventoryConflictError("This SKU is already assigned to another product.");
     if (input.categoryId) {
       const [category] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
         eq(productCategories.id, input.categoryId), eq(productCategories.businessId, context.businessId)
@@ -222,7 +227,11 @@ export async function updateProduct(db: any, context: RetailBusinessContext, pro
         eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.barcode, barcode)
       )).limit(1);
       if (barcodeOwner && barcodeOwner.productId !== productId) throw new InventoryConflictError("This barcode is already assigned to another product.");
-      if (!barcodeOwner) await tx.insert(productBarcodes).values({
+      await tx.delete(productBarcodes).where(and(
+        eq(productBarcodes.businessId, context.businessId),
+        eq(productBarcodes.productId, productId)
+      ));
+      await tx.insert(productBarcodes).values({
         id: randomUUID(), businessId: context.businessId, productId, barcode
       });
     }

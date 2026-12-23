@@ -124,3 +124,30 @@ test("sale void reverses all original items and payments as an immutable idempot
     assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 0);
   } finally { await close(); }
 });
+
+test("a sale with a partial return cannot later be fully voided", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `partial-void-${suffix}@example.test`, displayName: "Return Manager", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Partial Void Mart", storeName: "Main Store", storeCode: `PV-${suffix.slice(0, 6)}` });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    await openStoreDay(db, context, { openingCashMinor: 0, idempotencyKey: `pv-open-${suffix}` });
+    const product = await createProduct(db, context, { sku: `PV-${suffix.slice(0, 8)}`, name: "Partially Returned Item", baseUnit: "each", sellingPriceMinor: 6500, costPriceMinor: 4000, taxRateBps: 0 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 2_000_000, unitCostMinor: 4000, idempotencyKey: `pv-stock-${suffix}` });
+    const sale = await createSale(db, context, { idempotencyKey: `pv-sale-${suffix}`, items: [{ productId: product.id, quantityMicros: 1_000_000 }], payments: [{ method: "cash", amountMinor: 6500 }] });
+    await createSaleReturn(db, context, sale.sale.id, {
+      idempotencyKey: `pv-return-${suffix}`,
+      items: [{ saleItemId: sale.items[0].id, quantityMicros: 500_000, restock: true }],
+      refunds: [{ method: "cash", amountMinor: 3250 }]
+    });
+    await assert.rejects(createSaleVoid(db, context, sale.sale.id, {
+      idempotencyKey: `pv-void-${suffix}`,
+      refunds: [{ method: "cash", amountMinor: 6500 }]
+    }), SaleReturnConflictError);
+    const [balance] = await db.select().from(inventoryBalances).where(sql`product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 1_500_000);
+    assert.equal((await db.select().from(saleReturns).where(sql`sale_id = ${sale.sale.id}`)).length, 1);
+  } finally { await close(); }
+});

@@ -76,7 +76,8 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
   referenceType?: string | null; referenceId?: string | null; occurredAt?: Date;
 }) {
   assertPermission(context, "inventory.write");
-  if (!context.storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
+  const storeId = storeId;
+  if (!storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
   if (!MOVEMENT_TYPES.has(input.movementType)) throw new CatalogueValidationError("Unsupported inventory movement type.");
   if (!Number.isSafeInteger(input.quantityDeltaMicros) || input.quantityDeltaMicros === 0) {
     throw new CatalogueValidationError("Quantity delta must be a non-zero integer in millionths of the base unit.");
@@ -104,7 +105,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       eq(inventoryMovements.idempotencyKey, idempotencyKey)
     )).limit(1);
     if (existing) {
-      const sameRequest = existing.storeId === context.storeId &&
+      const sameRequest = existing.storeId === storeId &&
         existing.productId === input.productId &&
         existing.movementType === input.movementType &&
         existing.quantityDeltaMicros === input.quantityDeltaMicros &&
@@ -112,7 +113,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       if (!sameRequest) throw new InventoryConflictError("The idempotency key was already used for a different movement.");
       const [balance] = await tx.select().from(inventoryBalances).where(and(
         eq(inventoryBalances.businessId, context.businessId),
-        eq(inventoryBalances.storeId, context.storeId),
+        eq(inventoryBalances.storeId, storeId),
         eq(inventoryBalances.productId, input.productId)
       )).limit(1);
       return { movement: existing, balance, replayed: true };
@@ -126,7 +127,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
 
     const [balance] = await tx.select().from(inventoryBalances).where(and(
       eq(inventoryBalances.businessId, context.businessId),
-      eq(inventoryBalances.storeId, context.storeId),
+      eq(inventoryBalances.storeId, storeId),
       eq(inventoryBalances.productId, input.productId)
     )).limit(1);
     const now = new Date();
@@ -134,7 +135,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     if (!balance) {
       if (input.quantityDeltaMicros < 0) throw new InsufficientStockError();
       [updatedBalance] = await tx.insert(inventoryBalances).values({
-        businessId: context.businessId, storeId: context.storeId,
+        businessId: context.businessId, storeId: storeId,
         productId: input.productId, quantityMicros: input.quantityDeltaMicros, updatedAt: now
       }).returning();
     } else {
@@ -143,7 +144,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
         updatedAt: now
       }).where(and(
         eq(inventoryBalances.businessId, context.businessId),
-        eq(inventoryBalances.storeId, context.storeId),
+        eq(inventoryBalances.storeId, storeId),
         eq(inventoryBalances.productId, input.productId),
         sql`${inventoryBalances.quantityMicros} + ${input.quantityDeltaMicros} >= 0`
       )).returning();
@@ -151,7 +152,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     }
 
     const [movement] = await tx.insert(inventoryMovements).values({
-      id: randomUUID(), businessId: context.businessId, storeId: context.storeId,
+      id: randomUUID(), businessId: context.businessId, storeId: storeId,
       productId: input.productId, movementType: input.movementType as any,
       quantityDeltaMicros: input.quantityDeltaMicros, unitCostMinor,
       referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null,

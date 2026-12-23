@@ -41,7 +41,11 @@ export default function PurchasingPage() {
     ]);
     setProducts(p.products); setSuppliers(s.suppliers); setReceipts(r.receipts); setInvoices(invoiceResult.invoices);
     if (!invoiceSupplierId && s.suppliers[0]) setInvoiceSupplierId(s.suppliers[0].id);
-    if (!paymentInvoiceId && invoiceResult.invoices.find((invoice) => invoice.balanceDueMinor > 0)) setPaymentInvoiceId(invoiceResult.invoices.find((invoice) => invoice.balanceDueMinor > 0)!.id);
+    const openInvoices = invoiceResult.invoices.filter((invoice) => invoice.balanceDueMinor > 0);
+    if (!openInvoices.some((invoice) => invoice.id === paymentInvoiceId)) {
+      setPaymentInvoiceId(openInvoices[0]?.id ?? "");
+      setPaymentAmount(openInvoices[0] ? (openInvoices[0].balanceDueMinor / 100).toFixed(2) : "");
+    }
     if (!supplierId && s.suppliers[0]) setSupplierId(s.suppliers[0].id);
     if (!productId && p.products[0]) setProductId(p.products[0].id);
   }, [businessId, storeId, supplierId, productId, invoiceSupplierId, paymentInvoiceId, canManage]);
@@ -124,7 +128,7 @@ export default function PurchasingPage() {
       </form>
       <div className="divider-line" /><div className="eyebrow">PAY SUPPLIER</div><h2>Record payment</h2>
       <form onSubmit={payInvoice}>
-        <label className="field"><span>Open invoice</span><select required value={paymentInvoiceId} onChange={(e) => setPaymentInvoiceId(e.target.value)}><option value="">Select invoice</option>{invoices.filter((invoice) => invoice.balanceDueMinor > 0).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.supplierName} · {invoice.invoiceNumber} · {money(invoice.balanceDueMinor)} due</option>)}</select></label>
+        <label className="field"><span>Open invoice</span><select required value={paymentInvoiceId} onChange={(e) => { setPaymentInvoiceId(e.target.value); const invoice = invoices.find((row) => row.id === e.target.value); setPaymentAmount(invoice ? (invoice.balanceDueMinor / 100).toFixed(2) : ""); }}><option value="">Select invoice</option>{invoices.filter((invoice) => invoice.balanceDueMinor > 0).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.supplierName} · {invoice.invoiceNumber} · {money(invoice.balanceDueMinor)} due</option>)}</select></label>
         <label className="field"><span>Payment amount (₹)</span><input type="number" min="0.01" step="0.01" required value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} /></label>
         <label className="field"><span>Payment method</span><select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}><option value="bank_transfer">Bank transfer</option><option value="upi">UPI</option><option value="cash">Cash</option><option value="card">Card</option><option value="other">Other</option></select></label>
         <label className="field"><span>Reference (optional)</span><input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} maxLength={160} /></label>

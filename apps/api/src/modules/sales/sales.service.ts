@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import {
-  auditEvents, inventoryBalances, inventoryMovements, products,
+  auditEvents, customers, inventoryBalances, inventoryMovements, products,
   saleItems, salePayments, sales, storeCounters
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
@@ -71,8 +71,9 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     const reference = payment.reference?.trim() || null;
     return { method: payment.method, amountMinor: payment.amountMinor, reference };
   });
+  const customerId = input.customerId?.trim() || null;
   const fingerprint = createHash("sha256").update(JSON.stringify({
-    businessId: context.businessId, storeId, items: normalizedItems, payments: normalizedPayments
+    businessId: context.businessId, storeId, customerId, items: normalizedItems, payments: normalizedPayments
   })).digest("hex");
 
   return db.transaction(async (tx: any) => {

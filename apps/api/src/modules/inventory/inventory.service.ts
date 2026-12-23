@@ -76,7 +76,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
   referenceType?: string | null; referenceId?: string | null; occurredAt?: Date;
 }) {
   assertPermission(context, "inventory.write");
-  const storeId = storeId;
+  const storeId = context.storeId;
   if (!storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
   if (!MOVEMENT_TYPES.has(input.movementType)) throw new CatalogueValidationError("Unsupported inventory movement type.");
   if (!Number.isSafeInteger(input.quantityDeltaMicros) || input.quantityDeltaMicros === 0) {

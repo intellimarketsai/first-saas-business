@@ -13,7 +13,7 @@ Public app listings point to at least three distinct retail/restaurant software 
 - **Udyama Mart - Fast Billing** (`org.mart_horizontal`): fast billing, category-wise product management, per-item GST/tax and regional-language support. Its listing claims bill printing in about three seconds.
 - **Udyama Restaurant management** (`salesplay.udyama`): a broader restaurant-oriented Sales Play POS listing with offline sales/sync, multiple terminals, refunds/credit notes, split payments, held receipts, stock management, terminal-wise stock, supplier/GRN, roles and loyalty. These capabilities must not be assumed to exist in Udyama Retail or Udyama Mart.
 
-The most important diligence point is to identify the exact app and version currently used by the supermarket. Udyama hardware, Udyama Retail, Udyama Mart and Udyama Restaurant management are not proven to be the same software product.
+The official Handy POS page also advertises cloud sync, offline operation when internet is weak, inventory tracking and date-range reports. However, it does not define the exact app, offline conflict policy or multi-counter stock behavior. The most important diligence point is to identify the exact app and version currently used by the supermarket. Udyama hardware, Udyama Retail, Udyama Mart and Udyama Restaurant management are not proven to be the same software product.
 
 ## Product and capability evidence
 
@@ -48,6 +48,8 @@ The official Udyama catalogue lists:
 
 The UDY-Q1 brochure describes Android 8.1, 2G/3G/4G connectivity, 2 GB RAM/16 GB storage, an integrated 58 mm thermal printer, optional CCD barcode scanner and NFC, and a 5,000 mAh battery. This is an older brochure/specification and must not be assumed to match the supermarket's current device.
 
+The UDY-710 printer brochure lists ESC/POS emulation, 300 mm/s print speed, USB/LAN/serial options, and an RJ11 cash-drawer port; its application list explicitly includes supermarkets. Confirm the actual printer variant and connection type at the store.
+
 The UDY-710 printer documentation lists ESC/POS emulation and interfaces including USB, LAN, Bluetooth, serial and Wi-Fi variants. Confirm the exact printer model, interface and driver before promising compatibility.
 
 ## What remains unverified
@@ -61,7 +63,7 @@ Public sources do not reliably establish the following for the exact supermarket
 - Inventory: stock ledger, adjustments, stock counts, terminal-wise stock, negative-stock rules, low-stock alerts and inter-store transfers.
 - Cash: opening float, cash-in/out, drawer reconciliation, shift close and variance reporting.
 - Reports: item/category sales, gross margin, tax, payment-mode, cashier/terminal, stock valuation, slow-moving and expiry reports.
-- Offline mode and multi-counter synchronization for the exact retail app; the offline claim found belongs to the separate restaurant app listing.
+- Offline mode and multi-counter synchronization for the exact retail app; the official Handy POS page makes a generic offline/cloud-sync claim, while the restaurant app listing explicitly describes offline sync and multiple terminals. Neither public description documents stock-conflict resolution for the supermarket installation.
 - Multi-store/cloud access, data export, backups, API/integration options, GST filing/e-invoice/e-way bill support and subscription/AMC pricing.
 
 ## Required in-store walkthrough at Namaste Vihar Supermarket
@@ -94,11 +96,14 @@ Important gaps before claiming parity with the installed Udyama system:
 
 The right positioning is not 'we have everything Udyama has'. It is: we are building a broader, auditable business operating system, and we will map the actual store workflows first, then demonstrate where our current MVP fits and what must be built before migration.
 
+Udyama's support page states 24×7×365 support hours and a 2–3 hour response target after a ticket/email; it also says remote or telephone support may be purchased in hourly blocks. Ask the store for its actual SLA and support contract, because hardware support terms may differ from software-partner support.
+
 ## Public sources
 
 - Udyama official website and product catalogue: https://udyamapos.com/
 - Official Android POS page (billing, inventory, barcode, payment options, reports and setup guidance): https://udyamapos.com/product-category/android-pos/
 - Official Handy POS page (cloud sync/offline claims and inventory): https://udyamapos.com/product-category/handy-pos/
+- UDY-710 printer brochure (ESC/POS, RJ11 cash drawer, USB/LAN/serial, supermarket use): https://udyamapos.com/wp-content/uploads/2020/07/UDY-710.pdf
 - Udyama company profile (Saxena Technologies India Pvt Ltd and billing-software business): https://udyamapos.com/wp-content/uploads/2020/07/Company-Profile.pdf
 - Udyama Retail app listing: https://apprecs.com/android/org.bizplus.udyamaretailcrm/udyama-retail
 - Udyama Mart - Fast Billing app listing: https://apprecs.com/android/org.mart_horizontal/udyama-mart-fast-billing

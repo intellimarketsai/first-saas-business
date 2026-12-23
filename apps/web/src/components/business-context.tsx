@@ -31,6 +31,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
   const setSelection = useCallback((nextBusinessId: string | null, nextStoreId: string | null) => {
     setBusinessId(nextBusinessId);
     setStoreId(nextStoreId);
+    setPermissions([]);
     if (nextBusinessId) window.localStorage.setItem(BUSINESS_KEY, nextBusinessId);
     else window.localStorage.removeItem(BUSINESS_KEY);
     if (nextStoreId) window.localStorage.setItem(STORE_KEY, nextStoreId);

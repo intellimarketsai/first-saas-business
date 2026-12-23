@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { auditEvents, expenses, storeCounters } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 import {
   findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError
@@ -38,7 +39,7 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
     amountMinor: input.amountMinor, paymentMethod: input.paymentMethod, reference
   })).digest("hex");
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(expenses).where(and(
       eq(expenses.businessId, context.businessId),
       eq(expenses.idempotencyKey, idempotencyKey)
@@ -83,7 +84,7 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
       metadata: { expenseNumber, category, amountMinor: input.amountMinor, paymentMethod: input.paymentMethod }
     });
     return { expense, replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }
 
 export async function listExpenses(db: any, context: RetailBusinessContext, limit = 100) {

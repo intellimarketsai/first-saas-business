@@ -4,6 +4,7 @@ import {
   auditEvents, cashDrawerEvents, storeDaySessions, storeOperatingSchedules, stores
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
 export class StoreDayValidationError extends Error {
@@ -85,7 +86,7 @@ export async function openStoreDay(db: any, context: RetailBusinessContext, inpu
   const note = input.note?.trim() || null;
   if (note && note.length > 500) throw new StoreDayValidationError("Store opening note is too long.");
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existingByKey] = await tx.select().from(storeDaySessions).where(and(
       eq(storeDaySessions.businessId, context.businessId),
       eq(storeDaySessions.openIdempotencyKey, idempotencyKey)
@@ -136,7 +137,7 @@ export async function openStoreDay(db: any, context: RetailBusinessContext, inpu
       metadata: { businessDate, openingCashMinor: input.openingCashMinor }
     });
     return { session, expectedCashMinor: input.openingCashMinor, replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }
 
 export async function closeStoreDay(db: any, context: RetailBusinessContext, input: {
@@ -155,7 +156,7 @@ export async function closeStoreDay(db: any, context: RetailBusinessContext, inp
   const note = input.note?.trim() || null;
   if (note && note.length > 500) throw new StoreDayValidationError("Store closing note is too long.");
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existingByKey] = await tx.select().from(storeDaySessions).where(and(
       eq(storeDaySessions.businessId, context.businessId),
       eq(storeDaySessions.closeIdempotencyKey, idempotencyKey)
@@ -193,7 +194,7 @@ export async function closeStoreDay(db: any, context: RetailBusinessContext, inp
       metadata: { expectedCashMinor, closingCashCountedMinor: input.closingCashCountedMinor, varianceMinor }
     });
     return { session: closed, expectedCashMinor, replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }
 
 export async function getCurrentStoreDay(db: any, context: RetailBusinessContext) {
@@ -292,7 +293,7 @@ export async function recordCashAdjustment(db: any, context: RetailBusinessConte
   if (note && note.length > 500) throw new StoreDayValidationError("Cash adjustment note is too long.");
   const amountDeltaMinor = input.eventType === "cash_in" ? input.amountMinor : -input.amountMinor;
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(cashDrawerEvents).where(and(
       eq(cashDrawerEvents.businessId, context.businessId),
       eq(cashDrawerEvents.idempotencyKey, idempotencyKey)
@@ -316,5 +317,5 @@ export async function recordCashAdjustment(db: any, context: RetailBusinessConte
       metadata: { eventType: input.eventType, amountDeltaMinor, note }
     });
     return { event, expectedCashMinor: await cashBalance(tx, context, session.id), replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }

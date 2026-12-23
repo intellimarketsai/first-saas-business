@@ -42,3 +42,10 @@ WHEN EXISTS (SELECT 1 FROM sales WHERE sales.customer_id = OLD.id)
 BEGIN
   SELECT RAISE(ABORT, 'customers referenced by sales cannot be deleted');
 END;
+
+INSERT INTO permissions (id, key, description)
+VALUES ('10000000-0000-4000-8000-000000000014', 'customers.write', 'Create and manage business customer records');
+
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
+WHERE p.key = 'customers.write' AND r.key IN ('owner', 'admin', 'manager', 'cashier');

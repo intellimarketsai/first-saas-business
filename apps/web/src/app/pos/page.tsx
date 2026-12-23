@@ -1,0 +1,79 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { DashboardShell } from "@/components/dashboard-shell";
+import { useBusinessContext } from "@/components/business-context";
+import { apiRequest } from "@/lib/api";
+
+type Product = { id: string; sku: string; name: string; sellingPriceMinor: number; taxRateBps: number; isActive: boolean };
+type CartLine = { product: Product; quantityMicros: number };
+const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
+const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
+
+export default function PosPage() {
+  const { businessId, storeId } = useBusinessContext();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState("");
+  const [qty, setQty] = useState("1");
+  const [method, setMethod] = useState("cash");
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!businessId) return;
+    const result = await apiRequest<{ products: Product[] }>("/products", { businessId });
+    setProducts(result.products.filter((product) => product.isActive));
+    if (!selectedProduct && result.products[0]) setSelectedProduct(result.products[0].id);
+  }, [businessId, selectedProduct]);
+  useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load products.")); }, [refresh]);
+
+  const total = useMemo(() => cart.reduce((sum, line) => {
+    const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000);
+    return sum + gross + roundHalfUp(gross * line.product.taxRateBps, 10_000);
+  }, 0), [cart]);
+
+  function addLine(event: FormEvent) {
+    event.preventDefault(); setError("");
+    const product = products.find((item) => item.id === selectedProduct);
+    const quantityMicros = Math.round(Number(qty) * 1_000_000);
+    if (!product || !Number.isSafeInteger(quantityMicros) || quantityMicros <= 0) { setError("Choose a product and enter a valid quantity."); return; }
+    setCart((current) => {
+      const existing = current.find((line) => line.product.id === product.id);
+      if (existing) return current.map((line) => line.product.id === product.id ? { ...line, quantityMicros: line.quantityMicros + quantityMicros } : line);
+      return [...current, { product, quantityMicros }];
+    });
+  }
+
+  async function checkout() {
+    setError(""); setReceipt(""); setLoading(true);
+    try {
+      const result = await apiRequest<{ sale: { receiptNumber: string; totalMinor: number } }>("/sales", {
+        method: "POST", businessId, storeId,
+        body: {
+          idempotencyKey: crypto.randomUUID(),
+          items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros })),
+          payments: [{ method, amountMinor: total }]
+        }
+      });
+      setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
+      setCart([]);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout failed."); }
+    finally { setLoading(false); }
+  }
+
+  return <DashboardShell title="Point of sale" description="Create a sale using server-side catalogue prices and tax rules.">
+    <div className="pos-layout">
+      <section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEW TRANSACTION</div><h2>Cart</h2></div><span className="count-chip">{cart.length} lines</span></div>
+        <form onSubmit={addLine} className="inline-form"><label className="field grow"><span>Product</span><select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label><label className="field qty-field"><span>Qty</span><input type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></label><button className="secondary-button add-button">Add</button></form>
+        {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)}</td><td>{money(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) + roundHalfUp(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) * line.product.taxRateBps, 10000))}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
+      </section>
+      <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><div className="checkout-total"><span>Total due</span><strong>{money(total)}</strong></div><label className="field"><span>Payment method</span><select value={method} onChange={(e) => setMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+        {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt}</div>}
+        <button className="primary-button" disabled={!cart.length || total <= 0 || loading} onClick={checkout}>{loading ? "Processing…" : "Complete sale"}</button>
+        <p className="helper-text">An open store-day session is required before checkout. Final prices and tax are recalculated by the API.</p>
+      </aside>
+    </div>
+  </DashboardShell>;
+}

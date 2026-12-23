@@ -32,6 +32,10 @@ import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpens
 import { createCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { addTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
+import {
+  createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
+  SupplierPayableConflictError, SupplierPayableValidationError
+} from "./modules/purchasing/supplier-payables.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -86,10 +90,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -1097,6 +1101,90 @@ export function buildApp() {
       database = createDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { context };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/supplier-invoices", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { invoices: await listSupplierInvoices(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: {
+      supplierId: string; invoiceNumber: string; totalMinor: number;
+      dueDate?: string | null; goodsReceiptId?: string | null; idempotencyKey: string;
+    };
+  }>("/supplier-invoices", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["supplierId", "invoiceNumber", "totalMinor", "idempotencyKey"],
+        properties: {
+          supplierId: { type: "string", minLength: 1 },
+          invoiceNumber: { type: "string", minLength: 1, maxLength: 100 },
+          totalMinor: { type: "integer", minimum: 1 },
+          dueDate: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+          goodsReceiptId: { type: ["string", "null"], minLength: 1 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await createSupplierInvoice(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Params: { invoiceId: string };
+    Body: { amountMinor: number; paymentMethod: string; idempotencyKey: string; reference?: string | null };
+  }>("/supplier-invoices/:invoiceId/payments", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["amountMinor", "paymentMethod", "idempotencyKey"],
+        properties: {
+          amountMinor: { type: "integer", minimum: 1 },
+          paymentMethod: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          reference: { type: ["string", "null"], maxLength: 160 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await recordSupplierInvoicePayment(database.db, context, request.params.invoiceId, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

@@ -222,3 +222,12 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
   .qty-field { flex: 1; }
   .schedule-row { grid-template-columns: 1fr 68px 76px 76px; gap: 5px; }
 }
+
+.return-form { margin-top: 18px; padding-top: 15px; border-top: 1px solid #e8eeea; }
+.return-form h3 { margin: 0 0 12px; color: #2a3a31; font-size: 13px; }
+.return-item { display: grid; grid-template-columns: minmax(0, 1fr) 82px 78px; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid #eef2ef; }
+.return-item strong { display: block; color: #34443b; font-size: 10px; }
+.return-item small { display: block; color: #8a968e; font-size: 9px; margin-top: 4px; }
+.return-item input[type="number"] { width: 100%; min-width: 0; height: 32px; border: 1px solid #dce4de; border-radius: 6px; padding: 0 7px; font-size: 10px; }
+.return-history { margin: 8px 0 12px; }
+@media (max-width: 620px) { .return-item { grid-template-columns: minmax(0, 1fr) 72px; } .return-item .check-field { grid-column: 1 / -1; } }

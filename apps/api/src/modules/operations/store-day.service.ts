@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import {
-  auditEvents, cashDrawerEvents, storeDaySessions, stores
+  auditEvents, cashDrawerEvents, storeDaySessions, storeOperatingSchedules, stores
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
@@ -207,4 +207,69 @@ export async function getCurrentStoreDay(db: any, context: RetailBusinessContext
   ));
   const expectedCashMinor = events.reduce((sum: number, event: { amountDeltaMinor: number }) => sum + event.amountDeltaMinor, 0);
   return { session, events, expectedCashMinor };
+}
+
+export async function getStoreOperatingSchedule(db: any, context: RetailBusinessContext) {
+  assertPermission(context, "stores.manage");
+  const storeId = context.storeId;
+  if (!storeId) throw new StoreDayValidationError("A store-scoped business context is required.");
+  return db.select().from(storeOperatingSchedules).where(and(
+    eq(storeOperatingSchedules.businessId, context.businessId),
+    eq(storeOperatingSchedules.storeId, storeId)
+  )).orderBy(asc(storeOperatingSchedules.dayOfWeek));
+}
+
+export async function setStoreOperatingSchedule(db: any, context: RetailBusinessContext, days: Array<{
+  dayOfWeek: number; isClosed: boolean; opensAt?: string | null; closesAt?: string | null;
+}>) {
+  assertPermission(context, "stores.manage");
+  const storeId = context.storeId;
+  if (!storeId) throw new StoreDayValidationError("A store-scoped business context is required.");
+  if (!Array.isArray(days) || days.length !== 7) {
+    throw new StoreDayValidationError("A weekly schedule must define all seven days.");
+  }
+  const seen = new Set<number>();
+  const normalized = days.map((day) => {
+    if (!Number.isInteger(day.dayOfWeek) || day.dayOfWeek < 0 || day.dayOfWeek > 6 || seen.has(day.dayOfWeek)) {
+      throw new StoreDayValidationError("Each weekday from 0 (Sunday) to 6 (Saturday) must appear exactly once.");
+    }
+    seen.add(day.dayOfWeek);
+    if (typeof day.isClosed !== "boolean") throw new StoreDayValidationError("Each schedule day must specify isClosed.");
+    if (day.isClosed) return { dayOfWeek: day.dayOfWeek, isClosed: true, opensAt: null, closesAt: null };
+    const opensAt = day.opensAt ?? "";
+    const closesAt = day.closesAt ?? "";
+    const timePattern = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+    if (!timePattern.test(opensAt) || !timePattern.test(closesAt) || opensAt >= closesAt) {
+      throw new StoreDayValidationError("Open and close times must be valid local HH:MM values, with closing later than opening.");
+    }
+    return { dayOfWeek: day.dayOfWeek, isClosed: false, opensAt, closesAt };
+  });
+
+  await db.transaction(async (tx: any) => {
+    const now = new Date();
+    for (const day of normalized) {
+      await tx.insert(storeOperatingSchedules).values({
+        id: randomUUID(), businessId: context.businessId, storeId,
+        dayOfWeek: day.dayOfWeek, isClosed: day.isClosed,
+        opensAt: day.opensAt, closesAt: day.closesAt,
+        updatedByUserId: context.userId, createdAt: now, updatedAt: now
+      }).onConflictDoUpdate({
+        target: [
+          storeOperatingSchedules.businessId,
+          storeOperatingSchedules.storeId,
+          storeOperatingSchedules.dayOfWeek
+        ],
+        set: {
+          isClosed: day.isClosed, opensAt: day.opensAt, closesAt: day.closesAt,
+          updatedByUserId: context.userId, updatedAt: now
+        }
+      });
+    }
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "store_schedule.updated", entityType: "store", entityId: storeId,
+      metadata: { dayCount: normalized.length }
+    });
+  });
+  return getStoreOperatingSchedule(db, context);
 }

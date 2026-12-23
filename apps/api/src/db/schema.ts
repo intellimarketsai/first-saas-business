@@ -492,5 +492,65 @@ export const schema = {
   products, productBarcodes, inventoryMovements, inventoryBalances,
   storeCounters, sales, saleItems, salePayments,
   suppliers, goodsReceipts, goodsReceiptItems,
-  saleReturns, saleReturnItems, saleRefunds
+
+export const storeDaySessions = sqliteTable("store_day_sessions", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  businessDate: text("business_date").notNull(),
+  status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+  openedByUserId: text("opened_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  openedAt: integer("opened_at", { mode: "timestamp_ms" }).notNull(),
+  openingCashMinor: integer("opening_cash_minor").notNull(),
+  openIdempotencyKey: text("open_idempotency_key").notNull(),
+  closedByUserId: text("closed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  closedAt: integer("closed_at", { mode: "timestamp_ms" }),
+  closingCashCountedMinor: integer("closing_cash_counted_minor"),
+  expectedCashMinor: integer("expected_cash_minor"),
+  varianceMinor: integer("variance_minor"),
+  closeIdempotencyKey: text("close_idempotency_key"),
+  note: text("note"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("store_day_sessions_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("store_day_sessions_business_store_id_unique").on(table.businessId, table.storeId, table.id),
+  uniqueIndex("store_day_sessions_store_date_unique").on(table.businessId, table.storeId, table.businessDate),
+  uniqueIndex("store_day_sessions_open_idempotency_unique").on(table.businessId, table.openIdempotencyKey),
+  uniqueIndex("store_day_sessions_close_idempotency_unique").on(table.businessId, table.closeIdempotencyKey),
+  foreignKey({
+    name: "store_day_sessions_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("restrict"),
+  index("store_day_sessions_store_status_idx").on(table.businessId, table.storeId, table.status)
+]);
+
+export const cashDrawerEvents = sqliteTable("cash_drawer_events", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  sessionId: text("session_id").notNull(),
+  eventType: text("event_type", { enum: ["opening_float", "cash_sale", "cash_refund", "cash_in", "cash_out", "cash_drop", "cash_payout"] }).notNull(),
+  amountDeltaMinor: integer("amount_delta_minor").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  referenceType: text("reference_type"),
+  referenceId: text("reference_id"),
+  actorUserId: text("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+  note: text("note"),
+  occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("cash_drawer_events_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("cash_drawer_events_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "cash_drawer_events_session_fk",
+    columns: [table.businessId, table.storeId, table.sessionId],
+    foreignColumns: [storeDaySessions.businessId, storeDaySessions.storeId, storeDaySessions.id]
+  }).onDelete("restrict"),
+  index("cash_drawer_events_session_created_idx").on(table.businessId, table.storeId, table.sessionId, table.createdAt)
+]);
+
+  saleReturns, saleReturnItems, saleRefunds,
+  storeDaySessions, cashDrawerEvents
 };

@@ -31,6 +31,7 @@ function roundHalfUp(numerator: bigint, denominator: bigint) {
 
 export async function createSale(db: any, context: RetailBusinessContext, input: {
   idempotencyKey: string;
+  customerId?: string | null;
   items: Array<{ productId: string; quantityMicros: number; discountMinor?: number }>;
   payments: Array<{ method: string; amountMinor: number; reference?: string | null }>;
 }) {
@@ -92,6 +93,15 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
       return { sale: existing, items: existingItems, payments: existingPayments, replayed: true };
     }
 
+    if (customerId) {
+      const [customer] = await tx.select({ id: customers.id }).from(customers).where(and(
+        eq(customers.id, customerId),
+        eq(customers.businessId, context.businessId),
+        eq(customers.isActive, true)
+      )).limit(1);
+      if (!customer) throw new SaleValidationError("The selected customer is not active in this business.");
+    }
+
     const storeDay = await findOpenStoreDay(tx, context);
     if (!storeDay) throw new StoreDayNotOpenError();
 
@@ -145,7 +155,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     const receiptNumber = `S-${String(counter.currentValue).padStart(8, "0")}`;
     const [sale] = await tx.insert(sales).values({
       id: saleId, businessId: context.businessId, storeId, receiptNumber,
-      cashierUserId: context.userId, subtotalMinor: subtotal, discountMinor: discount,
+      customerId, cashierUserId: context.userId, subtotalMinor: subtotal, discountMinor: discount,
       taxMinor: tax, totalMinor: total, idempotencyKey, requestFingerprint: fingerprint
     }).returning();
 

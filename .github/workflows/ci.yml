@@ -9,6 +9,9 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      TURSO_DATABASE_URL: file:/tmp/ai-bos-ci-test.db
+      NODE_ENV: test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -34,11 +37,6 @@ jobs:
 
       - name: Apply Turso/libSQL migrations
         run: pnpm --filter @ai-bos/api db:migrate
-        env:
-          TURSO_DATABASE_URL: file:./ci-test.db
 
       - name: Test API and database constraints
-        run: pnpm test
-        env:
-          TURSO_DATABASE_URL: file:./ci-test.db
-          NODE_ENV: test
+        run: pnpm --filter @ai-bos/api test

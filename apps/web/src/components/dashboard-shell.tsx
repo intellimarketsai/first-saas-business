@@ -26,13 +26,14 @@ export function DashboardShell({ children, title, description }: {
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { businessId, storeId, setSelection, clearSelection } = useBusinessContext();
+  const { businessId, storeId, ready: contextReady, setSelection, clearSelection } = useBusinessContext();
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (!contextReady) return;
     let active = true;
     apiRequest<{ businesses: Business[] }>("/businesses").then(({ businesses: rows }) => {
       if (!active) return;
@@ -49,10 +50,10 @@ export function DashboardShell({ children, title, description }: {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [businessId, router, setSelection]);
+  }, [businessId, contextReady, router, setSelection]);
 
   useEffect(() => {
-    if (!businessId) return;
+    if (!contextReady || !businessId) return;
     let active = true;
     apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`).then(({ stores: rows }) => {
       if (!active) return;
@@ -63,7 +64,7 @@ export function DashboardShell({ children, title, description }: {
       if (active) setError(reason instanceof Error ? reason.message : "Unable to load stores.");
     });
     return () => { active = false; };
-  }, [businessId, setSelection, storeId]);
+  }, [businessId, contextReady, setSelection, storeId]);
 
   const selectedBusiness = useMemo(() => businesses.find((row) => row.id === businessId) ?? null, [businesses, businessId]);
   const selectedStore = useMemo(() => stores.find((row) => row.id === storeId) ?? null, [stores, storeId]);

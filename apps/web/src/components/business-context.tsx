@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 type BusinessContextValue = {
   businessId: string | null;
   storeId: string | null;
+  ready: boolean;
   setSelection: (businessId: string | null, storeId: string | null) => void;
   clearSelection: () => void;
 };
@@ -16,10 +17,12 @@ const STORE_KEY = "ai-bos-store-id";
 export function BusinessContextProvider({ children }: { children: ReactNode }) {
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
     setStoreId(window.localStorage.getItem(STORE_KEY));
+    setReady(true);
   }, []);
 
   const setSelection = useCallback((nextBusinessId: string | null, nextStoreId: string | null) => {
@@ -34,7 +37,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
   const clearSelection = useCallback(() => setSelection(null, null), [setSelection]);
 
   return (
-    <BusinessContext.Provider value={{ businessId, storeId, setSelection, clearSelection }}>
+    <BusinessContext.Provider value={{ businessId, storeId, ready, setSelection, clearSelection }}>
       {children}
     </BusinessContext.Provider>
   );

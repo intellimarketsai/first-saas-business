@@ -44,6 +44,7 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
     });
     assert.equal(updatedProduct.sellingPriceMinor, 7000);
     assert.equal((await findProductByBarcode(db, context, updatedBarcode)).id, product.id);
+    assert.equal(await findProductByBarcode(db, context, barcode), null);
     assert.equal((await listProducts(db, context))[0].name, "Rice Premium 1 kg");
     await updateProduct(db, context, product.id, {
       sku: product.sku, name: "Rice Premium 1 kg", baseUnit: "each",

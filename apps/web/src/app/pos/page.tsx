@@ -27,6 +27,7 @@ export default function PosPage() {
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkoutKey, setCheckoutKey] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
@@ -96,19 +97,22 @@ export default function PosPage() {
 
   async function checkout() {
     setError(""); setReceipt(""); setLoading(true);
+    const idempotencyKey = checkoutKey ?? crypto.randomUUID();
+    setCheckoutKey(idempotencyKey);
     try {
       const result = await apiRequest<{ sale: { receiptNumber: string; totalMinor: number } }>("/sales", {
         method: "POST", businessId, storeId,
         body: {
-          idempotencyKey: crypto.randomUUID(), customerId: customerId || null,
+          idempotencyKey, customerId: customerId || null,
           items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros })),
           payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor }))
         }
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
+      setCheckoutKey(null);
       setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0 }]);
       try { await refresh(); } catch { setError("Sale recorded, but stock could not be refreshed. Reload before the next checkout."); }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout failed."); }
+    } catch (reason) { setError((reason instanceof Error ? reason.message : "Checkout failed.") + " Retry this same checkout to safely resolve an uncertain response; the same idempotency key will be reused."); }
     finally { setLoading(false); }
   }
 
@@ -129,7 +133,8 @@ export default function PosPage() {
         </div>
         <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt}</div>}
-        <button className="primary-button" disabled={!cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
         <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payments must add up exactly to the sale total.</p>
       </aside>
     </div>

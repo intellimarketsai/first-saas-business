@@ -19,6 +19,9 @@ import {
   createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
   PurchaseConflictError, PurchaseValidationError, receiveGoods
 } from "./modules/purchasing/purchasing.service.js";
+import {
+  createSaleReturn, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
+} from "./modules/sales/sales-return.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -73,10 +76,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -541,6 +544,80 @@ export function buildApp() {
       database = createDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await receiveGoods(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get<{ Params: { saleId: string } }>("/sales/:saleId/returns", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { returns: await listSaleReturns(database.db, context, request.params.saleId) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Params: { saleId: string };
+    Body: {
+      idempotencyKey: string; reason?: string | null;
+      items: Array<{ saleItemId: string; quantityMicros: number; restock: boolean }>;
+      refunds: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+    };
+  }>("/sales/:saleId/returns", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["idempotencyKey", "items", "refunds"],
+        properties: {
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          reason: { type: ["string", "null"], maxLength: 500 },
+          items: {
+            type: "array", minItems: 1, maxItems: 100,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["saleItemId", "quantityMicros", "restock"],
+              properties: {
+                saleItemId: { type: "string", minLength: 1 },
+                quantityMicros: { type: "integer", minimum: 1 },
+                restock: { type: "boolean" }
+              }
+            }
+          },
+          refunds: {
+            type: "array", maxItems: 5,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["method", "amountMinor"],
+              properties: {
+                method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
+                amountMinor: { type: "integer", minimum: 1 },
+                reference: { type: ["string", "null"], maxLength: 160 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await createSaleReturn(database.db, context, request.params.saleId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);

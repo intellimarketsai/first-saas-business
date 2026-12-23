@@ -29,6 +29,7 @@ import {
   setStoreOperatingSchedule, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
 import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
+import { createCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -83,10 +84,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -368,6 +369,7 @@ export function buildApp() {
         required: ["idempotencyKey", "items", "payments"],
         properties: {
           idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          customerId: { type: ["string", "null"], minLength: 1 },
           items: {
             type: "array", minItems: 1, maxItems: 100,
             items: {
@@ -889,6 +891,70 @@ export function buildApp() {
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createExpense(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get<{ Querystring: { q?: string } }>("/customers", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { customers: await listCustomers(database.db, context, request.query.q) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: { name: string; phone?: string | null; email?: string | null; notes?: string | null; idempotencyKey: string };
+  }>("/customers", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["name", "idempotencyKey"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 180 },
+          phone: { type: ["string", "null"], maxLength: 40 },
+          email: { type: ["string", "null"], maxLength: 254 },
+          notes: { type: ["string", "null"], maxLength: 1000 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const result = await createCustomer(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Params: { customerId: string } }>("/customers/:customerId", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const result = await getCustomer(database.db, context, request.params.customerId);
+      if (!result) return reply.code(404).send({ error: "Customer not found." });
+      return result;
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

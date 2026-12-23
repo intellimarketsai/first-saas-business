@@ -22,7 +22,7 @@ export async function createCustomer(db: any, context: RetailBusinessContext, in
   const idempotencyKey = input.idempotencyKey.trim();
   if (!name || name.length > 180) throw new CustomerValidationError("Customer name is required and must be at most 180 characters.");
   if (phone && phone.length > 40) throw new CustomerValidationError("Customer phone number is too long.");
-  if (email && (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) {
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
     throw new CustomerValidationError("Customer email address is invalid.");
   }
   if (notes && notes.length > 1000) throw new CustomerValidationError("Customer notes are too long.");

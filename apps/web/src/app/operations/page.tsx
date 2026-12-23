@@ -6,23 +6,26 @@ import { useBusinessContext } from "@/components/business-context";
 import { apiRequest } from "@/lib/api";
 
 type Session = { id: string; businessDate: string; status: string; openingCashMinor: number; expectedCashMinor: number | null; closingCashCountedMinor: number | null; varianceMinor: number | null };
+type DrawerEvent = { id: string; eventType: string; amountDeltaMinor: number; occurredAt: number; note: string | null };
 type DaySchedule = { dayOfWeek: number; isClosed: boolean; opensAt: string | null; closesAt: string | null };
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function OperationsPage() {
   const { businessId, storeId } = useBusinessContext();
-  const [session, setSession] = useState<Session | null>(null); const [schedule, setSchedule] = useState<DaySchedule[]>([]);
+  const [session, setSession] = useState<Session | null>(null); const [events, setEvents] = useState<DrawerEvent[]>([]); const [schedule, setSchedule] = useState<DaySchedule[]>([]);
+  const [cashEventType, setCashEventType] = useState("cash_in"); const [cashAmount, setCashAmount] = useState(""); const [cashNote, setCashNote] = useState("");
   const [opening, setOpening] = useState("0"); const [closing, setClosing] = useState("");
   const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
     const [day, hours] = await Promise.all([
-      apiRequest<{ currentDay: { session: Session; expectedCashMinor: number } | null }>("/operations/day/current", { businessId, storeId }),
+      apiRequest<{ currentDay: { session: Session; events: DrawerEvent[]; expectedCashMinor: number } | null }>("/operations/day/current", { businessId, storeId }),
       apiRequest<{ schedule: DaySchedule[] }>("/operations/schedule", { businessId, storeId })
     ]);
     setSession(day.currentDay?.session ?? null);
+    setEvents(day.currentDay?.events ?? []);
     setSchedule(hours.schedule.length ? hours.schedule : Array.from({ length: 7 }, (_, dayOfWeek) => ({
       dayOfWeek, isClosed: dayOfWeek === 0, opensAt: dayOfWeek === 0 ? null : "09:00", closesAt: dayOfWeek === 0 ? null : "21:00"
     })));
@@ -46,6 +49,18 @@ export default function OperationsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to close store day."); }
     finally { setLoading(false); }
   }
+  async function addCashEvent(event: FormEvent) {
+    event.preventDefault(); setLoading(true); setError(""); setMessage("");
+    try {
+      await apiRequest("/operations/cash-events", {
+        method: "POST", businessId, storeId,
+        body: { eventType: cashEventType, amountMinor: Math.round(Number(cashAmount) * 100), idempotencyKey: crypto.randomUUID(), note: cashNote || null }
+      });
+      setCashAmount(""); setCashNote(""); setMessage("Cash drawer event recorded."); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to record cash event."); }
+    finally { setLoading(false); }
+  }
+
   async function saveSchedule() {
     setLoading(true); setError(""); setMessage("");
     try {

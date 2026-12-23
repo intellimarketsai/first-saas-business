@@ -218,9 +218,24 @@ export async function listSaleReturns(db: any, context: RetailBusinessContext, s
   assertPermission(context, "sales.read");
   const storeId = context.storeId;
   if (!storeId) throw new SaleReturnValidationError("A store-scoped business context is required.");
-  return db.select().from(saleReturns).where(and(
+  const returns = await db.select().from(saleReturns).where(and(
     eq(saleReturns.businessId, context.businessId),
     eq(saleReturns.storeId, storeId),
     eq(saleReturns.saleId, saleId)
   )).orderBy(desc(saleReturns.createdAt));
+  return Promise.all(returns.map(async (returnRecord: { id: string }) => {
+    const [items, refunds] = await Promise.all([
+      db.select().from(saleReturnItems).where(and(
+        eq(saleReturnItems.businessId, context.businessId),
+        eq(saleReturnItems.storeId, storeId),
+        eq(saleReturnItems.returnId, returnRecord.id)
+      )),
+      db.select().from(saleRefunds).where(and(
+        eq(saleRefunds.businessId, context.businessId),
+        eq(saleRefunds.storeId, storeId),
+        eq(saleRefunds.returnId, returnRecord.id)
+      ))
+    ]);
+    return { ...returnRecord, items, refunds };
+  }));
 }

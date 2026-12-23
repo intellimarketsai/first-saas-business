@@ -278,6 +278,7 @@ export const sales = sqliteTable("sales", {
   createdAt: createdAt()
 }, (table) => [
   uniqueIndex("sales_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("sales_business_store_id_unique").on(table.businessId, table.storeId, table.id),
   uniqueIndex("sales_receipt_number_unique").on(table.businessId, table.storeId, table.receiptNumber),
   uniqueIndex("sales_idempotency_unique").on(table.businessId, table.idempotencyKey),
   foreignKey({
@@ -307,8 +308,8 @@ export const saleItems = sqliteTable("sale_items", {
 }, (table) => [
   foreignKey({
     name: "sale_items_sale_fk",
-    columns: [table.businessId, table.saleId],
-    foreignColumns: [sales.businessId, sales.id]
+    columns: [table.businessId, table.storeId, table.saleId],
+    foreignColumns: [sales.businessId, sales.storeId, sales.id]
   }).onDelete("restrict"),
   foreignKey({
     name: "sale_items_product_fk",

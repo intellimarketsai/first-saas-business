@@ -23,6 +23,7 @@ CREATE TABLE sales (
   request_fingerprint TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
   CONSTRAINT sales_business_id_unique UNIQUE (business_id, id),
+  CONSTRAINT sales_business_store_id_unique UNIQUE (business_id, store_id, id),
   CONSTRAINT sales_store_fk FOREIGN KEY (business_id, store_id)
     REFERENCES stores (business_id, id) ON DELETE RESTRICT
 );
@@ -46,8 +47,8 @@ CREATE TABLE sale_items (
   line_total_minor INTEGER NOT NULL CHECK (line_total_minor >= 0),
   unit_cost_minor INTEGER NOT NULL CHECK (unit_cost_minor >= 0),
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-  CONSTRAINT sale_items_sale_fk FOREIGN KEY (business_id, sale_id)
-    REFERENCES sales (business_id, id) ON DELETE RESTRICT,
+  CONSTRAINT sale_items_sale_fk FOREIGN KEY (business_id, store_id, sale_id)
+    REFERENCES sales (business_id, store_id, id) ON DELETE RESTRICT,
   CONSTRAINT sale_items_product_fk FOREIGN KEY (business_id, product_id)
     REFERENCES products (business_id, id) ON DELETE RESTRICT
 );
@@ -63,8 +64,8 @@ CREATE TABLE sale_payments (
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
   reference TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-  CONSTRAINT sale_payments_sale_fk FOREIGN KEY (business_id, sale_id)
-    REFERENCES sales (business_id, id) ON DELETE RESTRICT
+  CONSTRAINT sale_payments_sale_fk FOREIGN KEY (business_id, store_id, sale_id)
+    REFERENCES sales (business_id, store_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX sale_payments_sale_idx ON sale_payments (business_id, sale_id);
 

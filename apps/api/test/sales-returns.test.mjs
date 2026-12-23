@@ -7,11 +7,11 @@ import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity }
 import { createProduct, recordInventoryMovement } from "../dist/modules/inventory/inventory.service.js";
 import { createSale } from "../dist/modules/sales/sales.service.js";
 import {
-  createSaleReturn, SaleReturnConflictError
+  createSaleReturn, createSaleVoid, SaleReturnConflictError
 } from "../dist/modules/sales/sales-return.service.js";
 import { getCurrentStoreDay, openStoreDay } from "../dist/modules/operations/store-day.service.js";
 import {
-  inventoryBalances, inventoryMovements, saleRefunds, saleReturnItems, saleReturns
+  inventoryBalances, inventoryMovements, saleRefunds, saleReturnItems, saleReturns, sales
 } from "../dist/db/schema.js";
 
 test("partial sale returns cap returned quantity and refund only the original line value", async () => {
@@ -86,4 +86,37 @@ test("partial sale returns cap returned quantity and refund only the original li
   } finally {
     await close();
   }
+});
+
+test("sale void reverses all original items and payments as an immutable idempotent event", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `void-${suffix}@example.test`, displayName: "Void Manager", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Void Test Mart", storeName: "Main Store", storeCode: `V-${suffix.slice(0, 6)}` });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    await openStoreDay(db, context, { openingCashMinor: 0, idempotencyKey: `void-open-${suffix}` });
+    const product = await createProduct(db, context, { sku: `VOID-${suffix.slice(0, 8)}`, name: "Voidable Item", baseUnit: "each", sellingPriceMinor: 6500, costPriceMinor: 5100, taxRateBps: 500 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000, unitCostMinor: 5100, idempotencyKey: `void-stock-${suffix}` });
+    const sale = await createSale(db, context, { idempotencyKey: `void-sale-${suffix}`, items: [{ productId: product.id, quantityMicros: 2_000_000, discountMinor: 1000 }], payments: [{ method: "cash", amountMinor: 12600 }] });
+    const input = { idempotencyKey: `void-once-${suffix}`, reason: "Duplicate checkout", refunds: [{ method: "cash", amountMinor: 12600 }] };
+    const voided = await createSaleVoid(db, context, sale.sale.id, input);
+    assert.equal(voided.return.returnType, "void");
+    assert.match(voided.return.returnNumber, /^V-/);
+    assert.equal(voided.return.refundTotalMinor, sale.sale.totalMinor);
+    assert.equal(voided.items.length, 1);
+    assert.equal(voided.items[0].quantityMicros, 2_000_000);
+    assert.equal(voided.items[0].restock, true);
+    assert.equal((await createSaleVoid(db, context, sale.sale.id, input)).replayed, true);
+    await assert.rejects(createSaleVoid(db, context, sale.sale.id, { ...input, idempotencyKey: `void-again-${suffix}` }), SaleReturnConflictError);
+    await assert.rejects(createSaleReturn(db, context, sale.sale.id, { idempotencyKey: `return-after-void-${suffix}`, items: [{ saleItemId: sale.items[0].id, quantityMicros: 1_000_000, restock: true }], refunds: [{ method: "cash", amountMinor: 6300 }] }), SaleReturnConflictError);
+    const [balance] = await db.select().from(inventoryBalances).where(sql`product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 5_000_000);
+    assert.equal((await db.select().from(sales).where(sql`id = ${sale.sale.id}`)).length, 1);
+    assert.equal((await db.select().from(saleReturns).where(sql`sale_id = ${sale.sale.id}`)).length, 1);
+    assert.equal((await db.select().from(saleRefunds).where(sql`return_id = ${voided.return.id}`)).length, 1);
+    assert.equal((await db.select().from(inventoryMovements).where(sql`product_id = ${product.id}`)).length, 3);
+    assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 0);
+  } finally { await close(); }
 });

@@ -247,8 +247,99 @@ export const inventoryBalances = sqliteTable("inventory_balances", {
   index("inventory_balances_business_product_idx").on(table.businessId, table.productId)
 ]);
 
+
+export const storeCounters = sqliteTable("store_counters", {
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  counterKey: text("counter_key").notNull(),
+  currentValue: integer("current_value").notNull().default(0),
+  updatedAt: updatedAt()
+}, (table) => [
+  primaryKey({ columns: [table.storeId, table.counterKey] }),
+  foreignKey({
+    name: "store_counters_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("cascade")
+]);
+
+export const sales = sqliteTable("sales", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  receiptNumber: text("receipt_number").notNull(),
+  cashierUserId: text("cashier_user_id").references(() => users.id, { onDelete: "set null" }),
+  subtotalMinor: integer("subtotal_minor").notNull(),
+  discountMinor: integer("discount_minor").notNull(),
+  taxMinor: integer("tax_minor").notNull(),
+  totalMinor: integer("total_minor").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("sales_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("sales_receipt_number_unique").on(table.businessId, table.storeId, table.receiptNumber),
+  uniqueIndex("sales_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "sales_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("restrict"),
+  index("sales_store_created_idx").on(table.businessId, table.storeId, table.createdAt)
+]);
+
+export const saleItems = sqliteTable("sale_items", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  saleId: text("sale_id").notNull(),
+  productId: text("product_id").notNull(),
+  productSkuSnapshot: text("product_sku_snapshot").notNull(),
+  productNameSnapshot: text("product_name_snapshot").notNull(),
+  quantityMicros: integer("quantity_micros").notNull(),
+  unitPriceMinor: integer("unit_price_minor").notNull(),
+  discountMinor: integer("discount_minor").notNull(),
+  taxRateBps: integer("tax_rate_bps").notNull(),
+  taxMinor: integer("tax_minor").notNull(),
+  lineTotalMinor: integer("line_total_minor").notNull(),
+  unitCostMinor: integer("unit_cost_minor").notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  foreignKey({
+    name: "sale_items_sale_fk",
+    columns: [table.businessId, table.saleId],
+    foreignColumns: [sales.businessId, sales.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "sale_items_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("restrict"),
+  index("sale_items_sale_idx").on(table.businessId, table.saleId),
+  index("sale_items_product_idx").on(table.businessId, table.productId)
+]);
+
+export const salePayments = sqliteTable("sale_payments", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  saleId: text("sale_id").notNull(),
+  method: text("method", { enum: ["cash", "upi", "card", "bank_transfer", "store_credit", "other"] }).notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  reference: text("reference"),
+  createdAt: createdAt()
+}, (table) => [
+  foreignKey({
+    name: "sale_payments_sale_fk",
+    columns: [table.businessId, table.saleId],
+    foreignColumns: [sales.businessId, sales.id]
+  }).onDelete("restrict"),
+  index("sale_payments_sale_idx").on(table.businessId, table.saleId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
-  products, productBarcodes, inventoryMovements, inventoryBalances
+  products, productBarcodes, inventoryMovements, inventoryBalances,
+  storeCounters, sales, saleItems, salePayments
 };

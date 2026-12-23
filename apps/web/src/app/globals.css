@@ -273,3 +273,36 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .store-access-list .check-field { padding: 6px 0; font-size: 11px; }
 .store-access-list .check-field small { color: #98a49c; margin-left: auto; }
 .danger-link { color: #b14c3c; }
+
+
+/* Thermal receipt: printed through the operating-system printer driver. */
+.print-receipt { display: none; }
+@media print {
+  @page { margin: 4mm; }
+  body * { visibility: hidden !important; }
+  .print-receipt, .print-receipt * { visibility: visible !important; }
+  .print-receipt {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 72mm;
+    padding: 0;
+    margin: 0;
+    color: #000 !important;
+    background: #fff !important;
+    font: 9pt/1.35 monospace;
+  }
+  .print-receipt h1 { margin: 0 0 2mm; font: bold 13pt/1.2 sans-serif; text-align: center; }
+  .print-receipt header, .print-receipt footer { text-align: center; }
+  .print-receipt header p { margin: 1mm 0; }
+  .print-receipt table { width: 100%; border-collapse: collapse; font: inherit; }
+  .print-receipt th, .print-receipt td { padding: 1mm 0; text-align: left; vertical-align: top; }
+  .print-receipt th:last-child, .print-receipt td:last-child { text-align: right; }
+  .print-receipt small { display: block; font-size: 7pt; }
+  .print-receipt hr { border: 0; border-top: 1px dashed #000; margin: 2mm 0; }
+  .print-receipt .receipt-meta { display: flex; justify-content: space-between; gap: 2mm; margin: 1mm 0; }
+  .print-receipt .receipt-total { font-size: 11pt; font-weight: bold; margin-top: 2mm; }
+  .print-receipt footer { margin-top: 4mm; }
+}

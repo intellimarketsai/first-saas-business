@@ -10,6 +10,11 @@ type Customer = { id: string; name: string; phone: string | null };
 type CartLine = { product: Product; quantityMicros: number };
 type PaymentLine = { method: string; amountMinor: number };
 type InventoryBalance = { productId: string; quantityMicros: number };
+type ReceiptData = {
+  sale: { receiptNumber: string; createdAt: string | number; subtotalMinor: number; discountMinor: number; taxMinor: number; totalMinor: number };
+  items: Array<{ productNameSnapshot: string; productSkuSnapshot: string; quantityMicros: number; unitPriceMinor: number; discountMinor: number; taxMinor: number; lineTotalMinor: number }>;
+  payments: Array<{ method: string; amountMinor: number }>;
+};
 const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
@@ -26,21 +31,31 @@ export default function PosPage() {
   const [payments, setPayments] = useState<PaymentLine[]>([{ method: "cash", amountMinor: 0 }]);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
+  const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
+  const [businessName, setBusinessName] = useState("");
+  const [storeName, setStoreName] = useState("");
+  const [storeCode, setStoreCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkoutKey, setCheckoutKey] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
-    const [result, customerResult, inventoryResult] = await Promise.all([
+    const [result, customerResult, inventoryResult, businessResult, storeResult] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ customers: Customer[] }>("/customers", { businessId }),
-      apiRequest<{ balances: InventoryBalance[] }>("/inventory/balances", { businessId, storeId })
+      apiRequest<{ balances: InventoryBalance[] }>("/inventory/balances", { businessId, storeId }),
+      apiRequest<{ businesses: Array<{ id: string; name: string }> }>("/businesses"),
+      apiRequest<{ stores: Array<{ id: string; name: string; code: string }> }>(`/businesses/${businessId}/stores`, { businessId })
     ]);
     const activeProducts = result.products.filter((product) => product.isActive);
     setProducts(activeProducts);
     setCustomers(customerResult.customers);
     setBalances(inventoryResult.balances);
+    setBusinessName(businessResult.businesses.find((item) => item.id === businessId)?.name ?? "");
+    const activeStore = storeResult.stores.find((item) => item.id === storeId);
+    setStoreName(activeStore?.name ?? "");
+    setStoreCode(activeStore?.code ?? "");
     setSelectedProduct((current) => current || activeProducts[0]?.id || "");
   }, [businessId, storeId]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load products.")); }, [refresh]);
@@ -105,11 +120,11 @@ export default function PosPage() {
 
   async function checkout() {
     if (!isOnline) { setError("Connection unavailable. Reconnect and retry the same checkout."); return; }
-    setError(""); setReceipt(""); setLoading(true);
+    setError(""); setReceipt(""); setReceiptData(null); setLoading(true);
     const idempotencyKey = checkoutKey ?? crypto.randomUUID();
     setCheckoutKey(idempotencyKey);
     try {
-      const result = await apiRequest<{ sale: { receiptNumber: string; totalMinor: number } }>("/sales", {
+      const result = await apiRequest<ReceiptData>("/sales", {
         method: "POST", businessId, storeId,
         body: {
           idempotencyKey, customerId: customerId || null,
@@ -118,6 +133,7 @@ export default function PosPage() {
         }
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
+      setReceiptData(result);
       setCheckoutKey(null);
       setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0 }]);
       try { await refresh(); } catch { setError("Sale recorded, but stock could not be refreshed. Reload before the next checkout."); }
@@ -141,11 +157,29 @@ export default function PosPage() {
           <button type="button" className="secondary-button" disabled={payments.length >= 5} onClick={() => setPayments((current) => [...current, { method: "upi", amountMinor: 0 }])}>Add payment method</button>
         </div>
         <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
-        {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt}</div>}
+        {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt} <button type="button" className="secondary-button" onClick={() => window.print()}>Print receipt</button></div>}
         <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
         <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payments must add up exactly to the sale total. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>
     </div>
+    {receiptData && <div className="print-receipt">
+      <header><h1>{businessName || "Store"}</h1><p>{storeName} {storeCode ? `· ${storeCode}` : ""}</p><p>SALES RECEIPT</p></header>
+      <div className="receipt-meta"><span>Receipt</span><strong>{receiptData.sale.receiptNumber}</strong></div>
+      <div className="receipt-meta"><span>Date</span><span>{new Date(receiptData.sale.createdAt).toLocaleString()}</span></div>
+      <hr />
+      <table><thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead><tbody>
+        {receiptData.items.map((item, index) => <tr key={index}><td>{item.productNameSnapshot}<small>{item.productSkuSnapshot} · {money(item.unitPriceMinor)} each</small></td><td>{(item.quantityMicros / 1_000_000).toFixed(3)}</td><td>{money(item.lineTotalMinor)}</td></tr>)}
+      </tbody></table>
+      <hr />
+      <div className="receipt-meta"><span>Subtotal</span><span>{money(receiptData.sale.subtotalMinor)}</span></div>
+      <div className="receipt-meta"><span>Discount</span><span>{money(receiptData.sale.discountMinor)}</span></div>
+      <div className="receipt-meta"><span>Tax</span><span>{money(receiptData.sale.taxMinor)}</span></div>
+      <div className="receipt-meta receipt-total"><strong>Total</strong><strong>{money(receiptData.sale.totalMinor)}</strong></div>
+      <hr />
+      <strong>Payment</strong>
+      {receiptData.payments.map((payment, index) => <div className="receipt-meta" key={index}><span>{payment.method.replace("_", " ").toUpperCase()}</span><span>{money(payment.amountMinor)}</span></div>)}
+      <footer>Thank you for shopping with us.</footer>
+    </div>}
   </DashboardShell>;
 }

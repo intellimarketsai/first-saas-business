@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import {
+  inventoryBalances, inventoryMovements, productBarcodes, products
+} from "../../db/schema.js";
+import { assertPermission } from "../business/business.service.js";
+
+export type RetailBusinessContext = {
+  businessId: string;
+  userId: string;
+  storeId: string | null;
+  permissions: string[];
+};
+
+export class CatalogueValidationError extends Error {
+  constructor(message: string) { super(message); this.name = "CatalogueValidationError"; }
+}
+export class InventoryConflictError extends Error {
+  constructor(message: string) { super(message); this.name = "InventoryConflictError"; }
+}
+export class InsufficientStockError extends Error {
+  constructor() { super("The movement would make available stock negative."); this.name = "InsufficientStockError"; }
+}
+
+const BASE_UNITS = new Set(["each", "g", "kg", "ml", "l", "pack", "box", "metre"]);
+const MOVEMENT_TYPES = new Set([
+  "opening", "purchase_receipt", "sale", "customer_return", "supplier_return",
+  "adjustment", "damage", "transfer_in", "transfer_out"
+]);
+
+export async function createProduct(db: any, context: RetailBusinessContext, input: {
+  sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
+  costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
+  description?: string | null; barcode?: string | null;
+}) {
+  assertPermission(context, "products.write");
+  const sku = input.sku.trim();
+  const name = input.name.trim();
+  const baseUnit = input.baseUnit.trim().toLowerCase();
+  const barcode = input.barcode?.trim() || null;
+  const costPriceMinor = input.costPriceMinor ?? 0;
+  const taxRateBps = input.taxRateBps ?? 0;
+  if (!sku || sku.length > 80) throw new CatalogueValidationError("SKU must be between 1 and 80 characters.");
+  if (!name || name.length > 180) throw new CatalogueValidationError("Product name must be between 1 and 180 characters.");
+  if (!BASE_UNITS.has(baseUnit)) throw new CatalogueValidationError("Unsupported base unit.");
+  for (const [field, value] of [["selling price", input.sellingPriceMinor], ["cost price", costPriceMinor]] as const) {
+    if (!Number.isSafeInteger(value) || value < 0) throw new CatalogueValidationError(`The ${field} must be a non-negative integer in paise.`);
+  }
+  if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
+    throw new CatalogueValidationError("Tax rate must be between 0 and 10000 basis points.");
+  }
+  if (barcode && (barcode.length > 64 || !/^[0-9A-Za-z-]+$/.test(barcode))) {
+    throw new CatalogueValidationError("Barcode must contain 1 to 64 letters, numbers or hyphens.");
+  }
+
+  return db.transaction(async (tx: any) => {
+    const productId = randomUUID();
+    const [product] = await tx.insert(products).values({
+      id: productId, businessId: context.businessId, categoryId: input.categoryId ?? null,
+      sku, name, description: input.description?.trim() || null, baseUnit,
+      quantityScale: 1000000, sellingPriceMinor: input.sellingPriceMinor,
+      costPriceMinor, taxRateBps
+    }).returning();
+    if (barcode) {
+      await tx.insert(productBarcodes).values({
+        id: randomUUID(), businessId: context.businessId, productId, barcode
+      });
+    }
+    return product;
+  });
+}
+
+export async function recordInventoryMovement(db: any, context: RetailBusinessContext, input: {
+  productId: string; movementType: string; quantityDeltaMicros: number;
+  unitCostMinor?: number; idempotencyKey: string; note?: string | null;
+  referenceType?: string | null; referenceId?: string | null; occurredAt?: Date;
+}) {
+  assertPermission(context, "inventory.write");
+  if (!context.storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
+  if (!MOVEMENT_TYPES.has(input.movementType)) throw new CatalogueValidationError("Unsupported inventory movement type.");
+  if (!Number.isSafeInteger(input.quantityDeltaMicros) || input.quantityDeltaMicros === 0) {
+    throw new CatalogueValidationError("Quantity delta must be a non-zero integer in millionths of the base unit.");
+  }
+  const unitCostMinor = input.unitCostMinor ?? 0;
+  if (!Number.isSafeInteger(unitCostMinor) || unitCostMinor < 0) {
+    throw new CatalogueValidationError("Unit cost must be a non-negative integer in paise.");
+  }
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!idempotencyKey || idempotencyKey.length > 160) {
+    throw new CatalogueValidationError("An idempotency key of 1 to 160 characters is required.");
+  }
+  const positiveTypes = new Set(["opening", "purchase_receipt", "customer_return", "transfer_in"]);
+  const negativeTypes = new Set(["sale", "supplier_return", "damage", "transfer_out"]);
+  if (positiveTypes.has(input.movementType) && input.quantityDeltaMicros < 0) {
+    throw new CatalogueValidationError("This movement type requires a positive quantity delta.");
+  }
+  if (negativeTypes.has(input.movementType) && input.quantityDeltaMicros > 0) {
+    throw new CatalogueValidationError("This movement type requires a negative quantity delta.");
+  }
+
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(inventoryMovements).where(and(
+      eq(inventoryMovements.businessId, context.businessId),
+      eq(inventoryMovements.idempotencyKey, idempotencyKey)
+    )).limit(1);
+    if (existing) {
+      const sameRequest = existing.storeId === context.storeId &&
+        existing.productId === input.productId &&
+        existing.movementType === input.movementType &&
+        existing.quantityDeltaMicros === input.quantityDeltaMicros &&
+        existing.unitCostMinor === unitCostMinor;
+      if (!sameRequest) throw new InventoryConflictError("The idempotency key was already used for a different movement.");
+      const [balance] = await tx.select().from(inventoryBalances).where(and(
+        eq(inventoryBalances.businessId, context.businessId),
+        eq(inventoryBalances.storeId, context.storeId),
+        eq(inventoryBalances.productId, input.productId)
+      )).limit(1);
+      return { movement: existing, balance, replayed: true };
+    }
+
+    const [product] = await tx.select({ id: products.id }).from(products).where(and(
+      eq(products.id, input.productId), eq(products.businessId, context.businessId),
+      eq(products.isActive, true)
+    )).limit(1);
+    if (!product) throw new CatalogueValidationError("The product is not active in this business.");
+
+    const [balance] = await tx.select().from(inventoryBalances).where(and(
+      eq(inventoryBalances.businessId, context.businessId),
+      eq(inventoryBalances.storeId, context.storeId),
+      eq(inventoryBalances.productId, input.productId)
+    )).limit(1);
+    const now = new Date();
+    let updatedBalance;
+    if (!balance) {
+      if (input.quantityDeltaMicros < 0) throw new InsufficientStockError();
+      [updatedBalance] = await tx.insert(inventoryBalances).values({
+        businessId: context.businessId, storeId: context.storeId,
+        productId: input.productId, quantityMicros: input.quantityDeltaMicros, updatedAt: now
+      }).returning();
+    } else {
+      [updatedBalance] = await tx.update(inventoryBalances).set({
+        quantityMicros: sql`${inventoryBalances.quantityMicros} + ${input.quantityDeltaMicros}`,
+        updatedAt: now
+      }).where(and(
+        eq(inventoryBalances.businessId, context.businessId),
+        eq(inventoryBalances.storeId, context.storeId),
+        eq(inventoryBalances.productId, input.productId),
+        sql`${inventoryBalances.quantityMicros} + ${input.quantityDeltaMicros} >= 0`
+      )).returning();
+      if (!updatedBalance) throw new InsufficientStockError();
+    }
+
+    const [movement] = await tx.insert(inventoryMovements).values({
+      id: randomUUID(), businessId: context.businessId, storeId: context.storeId,
+      productId: input.productId, movementType: input.movementType as any,
+      quantityDeltaMicros: input.quantityDeltaMicros, unitCostMinor,
+      referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null,
+      idempotencyKey, actorUserId: context.userId, note: input.note?.trim() || null,
+      occurredAt: input.occurredAt ?? now
+    }).returning();
+    return { movement, balance: updatedBalance, replayed: false };
+  });
+}

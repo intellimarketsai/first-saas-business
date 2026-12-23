@@ -26,8 +26,10 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
   idempotencyKey: string; reason?: string | null;
   items: Array<{ saleItemId: string; quantityMicros: number; restock: boolean }>;
   refunds: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+  returnType?: "return" | "void";
 }) {
-  assertPermission(context, "pos.refund");
+  const returnType = input.returnType ?? "return";
+  assertPermission(context, returnType === "void" ? "pos.void" : "pos.refund");
   const storeId = context.storeId;
   if (!storeId) throw new SaleReturnValidationError("A store-scoped business context is required.");
   const idempotencyKey = input.idempotencyKey.trim();
@@ -87,10 +89,23 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       return { return: existing, items: existingItems, refunds: existingRefunds, replayed: true };
     }
 
-    const [sale] = await tx.select({ id: sales.id }).from(sales).where(and(
+    const [sale] = await tx.select().from(sales).where(and(
       eq(sales.id, saleId), eq(sales.businessId, context.businessId), eq(sales.storeId, storeId)
     )).limit(1);
     if (!sale) throw new SaleReturnValidationError("The original sale does not exist in this store.");
+    if (returnType === "void") {
+      const priorReturns = await tx.select({ id: saleReturns.id }).from(saleReturns).where(and(
+        eq(saleReturns.businessId, context.businessId), eq(saleReturns.storeId, storeId), eq(saleReturns.saleId, saleId)
+      ));
+      if (priorReturns.length > 0) throw new SaleReturnConflictError("A sale with existing returns cannot be voided.");
+      const originalItems = await tx.select().from(saleItems).where(and(
+        eq(saleItems.businessId, context.businessId), eq(saleItems.storeId, storeId), eq(saleItems.saleId, saleId)
+      ));
+      if (items.length !== originalItems.length || items.some((item) => {
+        const original = originalItems.find((line: { id: string }) => line.id === item.saleItemId);
+        return !original || item.quantityMicros !== original.quantityMicros || !item.restock;
+      })) throw new SaleReturnValidationError("A sale void must reverse every original sale line and restock all quantities.");
+    }
 
     const returnLines = [];
     let refundTotal = 0n;
@@ -129,6 +144,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
     }
     if (refundTotal > BigInt(Number.MAX_SAFE_INTEGER)) throw new SaleReturnValidationError("Refund total exceeds the supported monetary range.");
     const refundTotalMinor = Number(refundTotal);
+    if (returnType === "void" && refundTotalMinor !== sale.totalMinor) throw new SaleReturnValidationError("A sale void must refund the full original sale total.");
     const allocatedRefund = refunds.reduce((sum, refund) => sum + BigInt(refund.amountMinor), 0n);
     if (allocatedRefund !== refundTotal) {
       throw new SaleReturnValidationError("Refund allocations must exactly equal the calculated return value.");
@@ -144,16 +160,16 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
 
     const now = new Date();
     const [counter] = await tx.insert(storeCounters).values({
-      businessId: context.businessId, storeId, counterKey: "sale_return",
+      businessId: context.businessId, storeId, counterKey: returnType === "void" ? "sale_void" : "sale_return",
       currentValue: 1, updatedAt: now
     }).onConflictDoUpdate({
       target: [storeCounters.storeId, storeCounters.counterKey],
       set: { currentValue: sql`${storeCounters.currentValue} + 1`, updatedAt: now }
     }).returning();
     const returnId = randomUUID();
-    const returnNumber = `R-${String(counter.currentValue).padStart(8, "0")}`;
+    const returnNumber = `${returnType === "void" ? "V" : "R"}-${String(counter.currentValue).padStart(8, "0")}`;
     const [returnRecord] = await tx.insert(saleReturns).values({
-      id: returnId, businessId: context.businessId, storeId, saleId,
+      id: returnId, businessId: context.businessId, storeId, saleId, returnType,
       returnNumber, processedByUserId: context.userId, reason, refundTotalMinor,
       idempotencyKey, requestFingerprint: fingerprint
     }).returning();
@@ -170,7 +186,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       await recordCashDrawerEventInTransaction(tx, context, storeDay.id, {
         eventType: "cash_refund", amountDeltaMinor: -cashRefundMinor,
         idempotencyKey: `sale_return:${returnId}:cash`,
-        referenceType: "sale_return", referenceId: returnId, occurredAt: now
+        referenceType: returnType === "void" ? "sale_void" : "sale_return", referenceId: returnId, occurredAt: now
       });
     }
 
@@ -200,7 +216,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
         id: randomUUID(), businessId: context.businessId, storeId,
         productId: item.productId, movementType: "customer_return",
         quantityDeltaMicros: item.quantityMicros, unitCostMinor: item.unitCostMinor,
-        referenceType: "sale_return", referenceId: returnId,
+        referenceType: returnType === "void" ? "sale_void" : "sale_return", referenceId: returnId,
         idempotencyKey: `sale_return:${returnId}:${item.saleItemId}`,
         actorUserId: context.userId, occurredAt: now
       });
@@ -208,11 +224,34 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
 
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-      action: "sale.returned", entityType: "sale_return", entityId: returnId,
+      action: returnType === "void" ? "sale.voided" : "sale.returned", entityType: returnType === "void" ? "sale_void" : "sale_return", entityId: returnId,
       metadata: { saleId, returnNumber, refundTotalMinor, itemCount: persistedItems.length }
     });
     return { return: returnRecord, items: persistedItems, refunds, replayed: false };
   }, { behavior: "immediate" })));
+}
+
+export async function createSaleVoid(db: any, context: RetailBusinessContext, saleId: string, input: {
+  idempotencyKey: string; reason?: string | null;
+  refunds: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+}) {
+  assertPermission(context, "pos.void");
+  const storeId = context.storeId;
+  if (!storeId) throw new SaleReturnValidationError("A store-scoped business context is required.");
+  const [sale] = await db.select({ id: sales.id }).from(sales).where(and(
+    eq(sales.id, saleId), eq(sales.businessId, context.businessId), eq(sales.storeId, storeId)
+  )).limit(1);
+  if (!sale) throw new SaleReturnValidationError("The original sale does not exist in this store.");
+  const originalItems = await db.select().from(saleItems).where(and(
+    eq(saleItems.businessId, context.businessId), eq(saleItems.storeId, storeId), eq(saleItems.saleId, saleId)
+  ));
+  if (originalItems.length === 0) throw new SaleReturnValidationError("The original sale has no item lines.");
+  return createSaleReturn(db, context, saleId, {
+    ...input, returnType: "void",
+    items: originalItems.map((item: { id: string; quantityMicros: number }) => ({
+      saleItemId: item.id, quantityMicros: item.quantityMicros, restock: true
+    }))
+  });
 }
 
 export async function listSaleReturns(db: any, context: RetailBusinessContext, saleId: string) {

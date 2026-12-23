@@ -29,7 +29,8 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
   )).limit(1);
   if (!store) throw new ReportValidationError("The selected store was not found.");
   const businessDate = requestedDate ?? localDate(new Date(), store.timeZone);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate) || Number.isNaN(Date.parse(`${businessDate}T00:00:00Z`))) {
+  const parsedDate = new Date(`${businessDate}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== businessDate) {
     throw new ReportValidationError("Date must use YYYY-MM-DD format.");
   }
   const [session] = await db.select().from(storeDaySessions).where(and(

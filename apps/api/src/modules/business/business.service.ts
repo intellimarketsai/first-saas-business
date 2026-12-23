@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import {
   auditEvents, businesses, membershipStoreAccess, memberships, permissions,
   rolePermissions, roles, stores, users
@@ -145,4 +145,45 @@ export async function resolveBusinessContext(db: any, input: { userId: string; b
 
 export function assertPermission(context: { permissions: string[] }, permission: string) {
   if (!context.permissions.includes(permission)) throw new BusinessAccessDeniedError("The user's role does not grant this permission.");
+}
+
+export async function listBusinessesForUser(db: any, userId: string) {
+  return db.select({
+    id: businesses.id, name: businesses.name, slug: businesses.slug,
+    status: businesses.status, currencyCode: businesses.currencyCode,
+    timeZone: businesses.timeZone, roleKey: roles.key
+  }).from(memberships)
+    .innerJoin(businesses, eq(memberships.businessId, businesses.id))
+    .innerJoin(roles, eq(memberships.roleId, roles.id))
+    .where(and(
+      eq(memberships.userId, userId),
+      eq(memberships.status, "active"),
+      eq(businesses.status, "active")
+    )).orderBy(asc(businesses.name));
+}
+
+export async function listAccessibleStores(db: any, input: {
+  userId: string; businessId: string;
+}) {
+  const context = await resolveBusinessContext(db, input);
+  if (context.storeAccessMode === "all_stores") {
+    return db.select({
+      id: stores.id, businessId: stores.businessId, code: stores.code,
+      name: stores.name, timeZone: stores.timeZone, isActive: stores.isActive
+    }).from(stores).where(and(
+      eq(stores.businessId, input.businessId), eq(stores.isActive, true)
+    )).orderBy(asc(stores.name));
+  }
+  return db.select({
+    id: stores.id, businessId: stores.businessId, code: stores.code,
+    name: stores.name, timeZone: stores.timeZone, isActive: stores.isActive
+  }).from(membershipStoreAccess)
+    .innerJoin(stores, and(
+      eq(membershipStoreAccess.businessId, stores.businessId),
+      eq(membershipStoreAccess.storeId, stores.id)
+    )).where(and(
+      eq(membershipStoreAccess.businessId, input.businessId),
+      eq(membershipStoreAccess.membershipId, context.membershipId),
+      eq(stores.isActive, true)
+    )).orderBy(asc(stores.name));
 }

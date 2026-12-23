@@ -273,3 +273,48 @@ export async function setStoreOperatingSchedule(db: any, context: RetailBusiness
   });
   return getStoreOperatingSchedule(db, context);
 }
+
+export async function recordCashAdjustment(db: any, context: RetailBusinessContext, input: {
+  eventType: "cash_in" | "cash_out" | "cash_drop" | "cash_payout";
+  amountMinor: number; idempotencyKey: string; note?: string | null;
+}) {
+  assertPermission(context, "stores.manage");
+  const storeId = context.storeId;
+  if (!storeId) throw new StoreDayValidationError("A store-scoped business context is required.");
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+    throw new StoreDayValidationError("Cash adjustment amount must be a positive integer in paise.");
+  }
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!idempotencyKey || idempotencyKey.length > 160) {
+    throw new StoreDayValidationError("An idempotency key of 1 to 160 characters is required.");
+  }
+  const note = input.note?.trim() || null;
+  if (note && note.length > 500) throw new StoreDayValidationError("Cash adjustment note is too long.");
+  const amountDeltaMinor = input.eventType === "cash_in" ? input.amountMinor : -input.amountMinor;
+
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(cashDrawerEvents).where(and(
+      eq(cashDrawerEvents.businessId, context.businessId),
+      eq(cashDrawerEvents.idempotencyKey, idempotencyKey)
+    )).limit(1);
+    if (existing) {
+      if (existing.storeId !== storeId || existing.eventType !== input.eventType ||
+          existing.amountDeltaMinor !== amountDeltaMinor || existing.note !== note) {
+        throw new StoreDayConflictError("The cash adjustment idempotency key was already used for a different request.");
+      }
+      return { event: existing, expectedCashMinor: await cashBalance(tx, context, existing.sessionId), replayed: true };
+    }
+    const session = await findOpenStoreDay(tx, context);
+    if (!session) throw new StoreDayNotOpenError();
+    const event = await recordCashDrawerEventInTransaction(tx, context, session.id, {
+      eventType: input.eventType, amountDeltaMinor, idempotencyKey,
+      referenceType: "cash_adjustment", note
+    });
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "cash_drawer.adjusted", entityType: "cash_drawer_event", entityId: event.id,
+      metadata: { eventType: input.eventType, amountDeltaMinor, note }
+    });
+    return { event, expectedCashMinor: await cashBalance(tx, context, session.id), replayed: false };
+  });
+}

@@ -64,6 +64,13 @@
       "when": 1798040100000,
       "tag": "0008_customers_crm",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798041600000,
+      "tag": "0009_finance_permission",
+      "breakpoints": true
     }
   ]
 }

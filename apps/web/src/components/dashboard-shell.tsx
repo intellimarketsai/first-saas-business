@@ -20,7 +20,7 @@ const navigation = [
   { href: "/inventory", label: "Inventory", icon: "▥", permission: "inventory.read" },
   { href: "/purchasing", label: "Purchasing", icon: "↙", permission: "purchasing.manage" },
   { href: "/sales", label: "Sales & returns", icon: "↗", permission: "sales.read" },
-  { href: "/expenses", label: "Expenses", icon: "−", permission: "billing.manage" },
+  { href: "/expenses", label: "Expenses", icon: "−", permission: "finance.manage" },
   { href: "/operations", label: "Store operations", icon: "◷", permission: "stores.manage" }
 ];
 

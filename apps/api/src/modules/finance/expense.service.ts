@@ -20,7 +20,7 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
   category: string; description: string; amountMinor: number;
   paymentMethod: string; idempotencyKey: string; reference?: string | null;
 }) {
-  assertPermission(context, "billing.manage");
+  assertPermission(context, "finance.manage");
   const storeId = context.storeId;
   if (!storeId) throw new ExpenseValidationError("A store-scoped business context is required.");
   const category = input.category.trim();
@@ -87,7 +87,7 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
 }
 
 export async function listExpenses(db: any, context: RetailBusinessContext, limit = 100) {
-  assertPermission(context, "billing.manage");
+  assertPermission(context, "finance.manage");
   const storeId = context.storeId;
   if (!storeId) throw new ExpenseValidationError("A store-scoped business context is required.");
   const safeLimit = Number.isInteger(limit) ? Math.max(1, Math.min(limit, 250)) : 100;

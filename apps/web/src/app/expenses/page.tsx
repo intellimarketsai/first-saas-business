@@ -10,7 +10,7 @@ const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function ExpensesPage() {
   const { businessId, storeId, permissions } = useBusinessContext();
-  const canManage = permissions.includes("billing.manage");
+  const canManage = permissions.includes("finance.manage");
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [category, setCategory] = useState("Utilities");
   const [description, setDescription] = useState("");

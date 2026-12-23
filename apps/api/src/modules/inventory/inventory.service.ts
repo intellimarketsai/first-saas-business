@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import {
-  inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
+  auditEvents, inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 
@@ -170,11 +170,79 @@ export async function listProducts(db: any, context: RetailBusinessContext, sear
   assertPermission(context, "products.read");
   const term = search.trim().slice(0, 100);
   const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
-  return db.select().from(products).where(and(
+  const rows = await db.select().from(products).where(and(
     eq(products.businessId, context.businessId),
     eq(products.isActive, true),
     term ? or(like(products.name, `%${term}%`), like(products.sku, `%${term}%`)) : undefined
   )).orderBy(asc(products.name)).limit(safeLimit);
+  return Promise.all(rows.map(async (product: { id: string }) => {
+    const barcodes = await db.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(
+      eq(productBarcodes.businessId, context.businessId),
+      eq(productBarcodes.productId, product.id)
+    ));
+    return { ...product, barcode: barcodes[0]?.barcode ?? null };
+  }));
+}
+
+export async function updateProduct(db: any, context: RetailBusinessContext, productId: string, input: {
+  sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
+  costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
+  description?: string | null; barcode?: string | null; isActive?: boolean;
+}) {
+  assertPermission(context, "products.write");
+  const sku = input.sku.trim();
+  const name = input.name.trim();
+  const baseUnit = input.baseUnit.trim().toLowerCase();
+  const barcode = input.barcode?.trim() || null;
+  const costPriceMinor = input.costPriceMinor ?? 0;
+  const taxRateBps = input.taxRateBps ?? 0;
+  if (!sku || sku.length > 80 || !name || name.length > 180) throw new CatalogueValidationError("Product SKU and name are required.");
+  if (!BASE_UNITS.has(baseUnit)) throw new CatalogueValidationError("Unsupported product base unit.");
+  if (!Number.isSafeInteger(input.sellingPriceMinor) || input.sellingPriceMinor < 0 ||
+      !Number.isSafeInteger(costPriceMinor) || costPriceMinor < 0 ||
+      !Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
+    throw new CatalogueValidationError("Product prices and tax rate are invalid.");
+  }
+  if (input.description && input.description.length > 1000) throw new CatalogueValidationError("Product description is too long.");
+  if (barcode && barcode.length > 80) throw new CatalogueValidationError("Product barcode is too long.");
+
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(products).where(and(
+      eq(products.id, productId), eq(products.businessId, context.businessId)
+    )).limit(1);
+    if (!existing) throw new CatalogueValidationError("Product not found in this business.");
+    if (input.categoryId) {
+      const [category] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
+        eq(productCategories.id, input.categoryId), eq(productCategories.businessId, context.businessId),
+        eq(productCategories.isActive, true)
+      )).limit(1);
+      if (!category) throw new CatalogueValidationError("Product category not found in this business.");
+    }
+    if (barcode) {
+      const [barcodeOwner] = await tx.select().from(productBarcodes).where(and(
+        eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.barcode, barcode)
+      )).limit(1);
+      if (barcodeOwner && barcodeOwner.productId !== productId) throw new InventoryConflictError("This barcode is already assigned to another product.");
+      if (!barcodeOwner) await tx.insert(productBarcodes).values({
+        id: randomUUID(), businessId: context.businessId, productId, barcode
+      });
+    }
+    const [updated] = await tx.update(products).set({
+      sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor,
+      costPriceMinor, taxRateBps, categoryId: input.categoryId ?? null,
+      description: input.description?.trim() || null,
+      isActive: input.isActive ?? existing.isActive, updatedAt: new Date()
+    }).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).returning();
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "product.updated", entityType: "product", entityId: productId,
+      metadata: { sku, name, sellingPriceMinor: input.sellingPriceMinor, isActive: updated.isActive }
+    });
+    const barcodes = await tx.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(
+      eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, productId)
+    ));
+    return { ...updated, barcode: barcodes[0]?.barcode ?? null };
+  });
 }
 
 export async function getInventoryBalances(db: any, context: RetailBusinessContext, productId?: string) {

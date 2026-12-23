@@ -31,7 +31,7 @@ Any validation or write failure rolls back the return, refund allocations, count
 ## Full-sale void\n- Only owner/admin/manager roles receive `pos.void` by default.\n- A void is rejected if any prior return/void exists for the sale.\n- The void must include every original sale line at its full sold quantity and restock every line.\n- Refund allocations must equal the full original sale total.\n- A void is stored as a separate immutable return record with `return_type = void`, a `V-` number, `sale.voided` audit event and compensating stock movements. The original sale and payment rows remain unchanged.\n- Idempotency replay is supported; a second void with a different key is rejected.\n\n## Refund allocation limitations
 - Recorded methods: cash, UPI, card, bank transfer and other.
 - The system records refund allocations; it does not initiate or verify provider-side refunds.
-- Refund method is not yet reconciled against the original tender allocations.
+- Full-sale voids must reverse the original tender methods and amounts exactly. Partial returns currently allow a selected refund method and do not yet enforce original-tender matching.
 - No approval threshold, manager override or refund fraud policy is implemented.
 
 ## Immutability
@@ -40,7 +40,7 @@ Sales, sale items, payments, returns, return items, refund allocations and inven
 ## Explicit exclusions
 - No exchanges.
 - No provider API integration or settlement reconciliation.
-- No original-tender refund enforcement.
+- No original-tender refund enforcement for partial returns.
 - No return reason code catalogue, inspection/quality-control workflow or restock approval.
 - No return window or per-product return policy.
 - No offline returns or multi-counter conflict handling.

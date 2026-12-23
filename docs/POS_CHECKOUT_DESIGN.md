@@ -36,7 +36,7 @@ If any item is out of stock or any insert/constraint fails, the transaction roll
 
 ## Idempotency and tenant isolation
 - Sale idempotency is unique per business and the request fingerprint includes business and store scope.
-- Replaying the same key and request returns the existing receipt.
+- Replaying the same key and request returns the existing receipt. The POS client retains the same idempotency key across retries while the checkout remains pending.
 - Reusing a key for a different request or another store is rejected.
 - Sale, line, payment, product, store and inventory relationships use business/store-scoped constraints where applicable.
 - Read APIs require the `sales.read` permission and a server-validated store context.
@@ -44,7 +44,7 @@ If any item is out of stock or any insert/constraint fails, the transaction roll
 ## Immutability and corrections
 Completed sales, sale lines, payment allocations and stock movements cannot be updated or deleted at the database level. Partial returns and full-sale voids are represented by separate immutable return/reversal records, refund allocations and compensating stock movements. Exchanges are not yet implemented.
 
-## Corrections and full voids\n- Partial returns are recorded against original sale-item IDs, with cumulative quantity caps and prorated original line value.\n- A full void is allowed only before any prior return, requires the complete original item set to be restocked and the full original sale total to be allocated to refund methods.\n- Full void requires the `pos.void` permission (owner/admin/manager by default), creates a separate `V-` record and audit event, and never edits/deletes the original sale.\n- Refund allocations are records only; external payment providers are not called.\n\n## Explicit exclusions
+## Corrections and full voids\n- Partial returns are recorded against original sale-item IDs, with cumulative quantity caps and prorated original line value.\n- A full void is allowed only before any prior return, requires the complete original item set to be restocked, the full original sale total to be refunded, and refund methods/amounts to match the original tender allocations.\n- Full void requires the `pos.void` permission (owner/admin/manager by default), creates a separate `V-` record and audit event, and never edits/deletes the original sale.\n- Refund allocations are records only; external payment providers are not called.\n\n## Explicit exclusions
 - No provider-side payment verification or settlement reconciliation.
 - No cash tender/change-due accounting.
 - No sale-level discount allocation; only line discounts.

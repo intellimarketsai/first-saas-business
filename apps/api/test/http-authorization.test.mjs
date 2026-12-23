@@ -55,8 +55,10 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
       ["outsider-token", outsider],
       ["unverified-token", unverified]
     ]);
+    let databaseCreations = 0;
+    let databaseCloses = 0;
     const app = buildApp({
-      createDatabase: () => ({ db, close: async () => {} }),
+      createDatabase: () => { databaseCreations += 1; return { db, close: async () => { databaseCloses += 1; } }; },
       verifyAccessToken: async (token) => identities.get(token) ?? null
     });
 
@@ -149,8 +151,10 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
         }
       });
       assert.equal(deniedVoid.statusCode, 403);
+      assert.equal(databaseCreations, 1);
     } finally {
       await app.close();
+      assert.equal(databaseCloses, 1);
     }
   } finally {
     await close();

@@ -138,3 +138,61 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     await close();
   }
 });
+
+
+test("concurrent checkouts cannot oversell or leave partial payment and cash records", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, {
+      id: userId, email: `checkout-race-${suffix}@example.test`,
+      displayName: "Concurrent Cashier", emailVerifiedAt: new Date()
+    });
+    const workspace = await createBusinessWorkspace(db, {
+      ownerUserId: userId, businessName: "Checkout Race Mart",
+      storeName: "Main Store", storeCode: `CR-${suffix.slice(0, 6)}`
+    });
+    const context = await resolveBusinessContext(db, {
+      userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    await openStoreDay(db, context, {
+      openingCashMinor: 0, idempotencyKey: `race-open-${suffix}`
+    });
+    const product = await createProduct(db, context, {
+      sku: `RACE-${suffix.slice(0, 8)}`, name: "Limited Stock Item",
+      baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 400, taxRateBps: 0
+    });
+    await recordInventoryMovement(db, context, {
+      productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000,
+      unitCostMinor: 400, idempotencyKey: `race-stock-${suffix}`
+    });
+
+    const attempts = await Promise.allSettled(Array.from({ length: 10 }, (_, index) =>
+      createSale(db, context, {
+        idempotencyKey: `race-sale-${suffix}-${index}`,
+        items: [{ productId: product.id, quantityMicros: 1_000_000 }],
+        payments: [{ method: "cash", amountMinor: 1000 }]
+      })
+    ));
+    const succeeded = attempts.filter((result) => result.status === "fulfilled");
+    const failed = attempts.filter((result) => result.status === "rejected");
+    assert.equal(succeeded.length, 5);
+    assert.equal(failed.length, 5);
+    for (const result of failed) assert.ok(result.reason instanceof InsufficientStockError);
+
+    const [balance] = await db.select().from(inventoryBalances).where(sql`product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 0);
+    const committedSales = await db.select().from(sales).where(sql`business_id = ${context.businessId}`);
+    assert.equal(committedSales.length, 5);
+    const committedPayments = await db.select().from(salePayments).where(sql`business_id = ${context.businessId}`);
+    assert.equal(committedPayments.length, 5);
+    const movements = await db.select().from(inventoryMovements).where(sql`product_id = ${product.id}`);
+    assert.equal(movements.length, 6);
+    assert.equal(movements.reduce((sum, movement) => sum + movement.quantityDeltaMicros, 0), 0);
+    assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 5000);
+    assert.equal(new Set(committedSales.map((sale) => sale.receiptNumber)).size, 5);
+  } finally {
+    await close();
+  }
+});

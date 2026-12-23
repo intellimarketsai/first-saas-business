@@ -107,7 +107,7 @@ export default function PosPage() {
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
       setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0 }]);
-      await refresh();
+      try { await refresh(); } catch { setError("Sale recorded, but stock could not be refreshed. Reload before the next checkout."); }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout failed."); }
     finally { setLoading(false); }
   }

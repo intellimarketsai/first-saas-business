@@ -40,9 +40,13 @@
 - Cash drawer event ledger with opening float, cash sale and cash refund events; checkout requires an open store day, and cash refunds cannot exceed recorded drawer cash.
 - Closing cash reconciliation with expected balance, counted balance and variance.
 - Store-day status/current, open and close HTTP routes.
+- Cash drawer cash-in, cash-out, cash-drop and payout adjustment events with idempotency, audit records and overdraw protection.
+- Immutable expense ledger with cash expenses atomically recorded as drawer payouts.
 - Weekly store operating schedule configuration and read/update APIs using local HH:MM times.
 - Business/store membership and permission checks in the implemented business-specific routes.
 - Isolated libSQL test database helper that applies all SQL migrations in order.
+- Supabase email/password signup and login screens, verified-account onboarding and business/store selection.
+- Authenticated Next.js workspace with product catalogue, barcode-first POS, inventory, purchasing, sales/returns, store operations and expense screens.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 
 ## Product and inventory design rules
@@ -57,11 +61,12 @@
 - TiDB is not part of the first-customer deployment. Do not add a dual-write path.
 
 ## Known gaps — not production-ready
-- No complete signup/login frontend or deployed Supabase project configuration.
+- No deployed Supabase project configuration, password reset or invite-based team onboarding.
 - No shared authorization middleware applied to every business-specific route; current routes perform explicit server-side context resolution.
 - No purchase orders, supplier invoices/payments, supplier payable ledger or reconciliation.
+- No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
 - No sale voids, exchanges, refund-provider integration, original-tender reconciliation or refund approval workflow.
-- No automatic scheduled opening/closing, staff shift sessions or cash-in/cash-out/cash-drop management endpoints.
+- No automatic scheduled opening/closing, staff shift sessions, till assignment or cash adjustment approval workflow.
 - Payment rows record tender/refund allocations and references only; they do not prove provider settlement.
 - GST component splitting, statutory invoice compliance and tax treatment still require qualified domain validation.
 - No inventory concurrency stress test, offline synchronization or multi-counter conflict/reconciliation.
@@ -74,7 +79,7 @@
 3. Implement sale voids and exchanges as immutable reversal workflows.
 4. Add purchase orders, supplier invoices/payments and reconciliation around the existing goods-receipt foundation.
 5. Add scheduled opening/closing reminders, staff shifts and controlled cash-in/cash-out/cash-drop workflows.
-6. Generate operational reports; revisit TiDB only after measuring query/data needs.
+6. Add customer/CRM records, supplier payables and management reports; revisit TiDB only after measuring query/data needs.
 7. Complete security, backup/restore, monitoring and deployment validation before any live customer transactions.
 
 Do not use this scaffold for live retail transactions until the remaining security, concurrency, accounting and operational controls are validated.

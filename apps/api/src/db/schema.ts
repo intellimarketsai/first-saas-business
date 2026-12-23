@@ -342,5 +342,80 @@ export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
   products, productBarcodes, inventoryMovements, inventoryBalances,
-  storeCounters, sales, saleItems, salePayments
+
+export const suppliers = sqliteTable("suppliers", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  gstin: text("gstin"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("suppliers_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("suppliers_business_name_unique").on(table.businessId, sql`lower(${table.name})`),
+  index("suppliers_business_active_idx").on(table.businessId, table.isActive)
+]);
+
+export const goodsReceipts = sqliteTable("goods_receipts", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  supplierId: text("supplier_id").notNull(),
+  receiptNumber: text("receipt_number").notNull(),
+  receivedByUserId: text("received_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  totalCostMinor: integer("total_cost_minor").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  receivedAt: integer("received_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("goods_receipts_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("goods_receipts_business_store_id_unique").on(table.businessId, table.storeId, table.id),
+  uniqueIndex("goods_receipts_number_unique").on(table.businessId, table.storeId, table.receiptNumber),
+  uniqueIndex("goods_receipts_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "goods_receipts_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "goods_receipts_supplier_fk",
+    columns: [table.businessId, table.supplierId],
+    foreignColumns: [suppliers.businessId, suppliers.id]
+  }).onDelete("restrict"),
+  index("goods_receipts_store_received_idx").on(table.businessId, table.storeId, table.receivedAt)
+]);
+
+export const goodsReceiptItems = sqliteTable("goods_receipt_items", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  goodsReceiptId: text("goods_receipt_id").notNull(),
+  productId: text("product_id").notNull(),
+  productSkuSnapshot: text("product_sku_snapshot").notNull(),
+  productNameSnapshot: text("product_name_snapshot").notNull(),
+  quantityMicros: integer("quantity_micros").notNull(),
+  unitCostMinor: integer("unit_cost_minor").notNull(),
+  lineCostMinor: integer("line_cost_minor").notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  foreignKey({
+    name: "goods_receipt_items_receipt_fk",
+    columns: [table.businessId, table.storeId, table.goodsReceiptId],
+    foreignColumns: [goodsReceipts.businessId, goodsReceipts.storeId, goodsReceipts.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "goods_receipt_items_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("restrict"),
+  index("goods_receipt_items_receipt_idx").on(table.businessId, table.goodsReceiptId),
+  index("goods_receipt_items_product_idx").on(table.businessId, table.productId)
+]);
+
+  storeCounters, sales, saleItems, salePayments,
+  suppliers, goodsReceipts, goodsReceiptItems
 };

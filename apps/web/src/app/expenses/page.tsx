@@ -9,7 +9,8 @@ type Expense = { id: string; expenseNumber: string; category: string; descriptio
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function ExpensesPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canManage = permissions.includes("billing.manage");
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [category, setCategory] = useState("Utilities");
   const [description, setDescription] = useState("");
@@ -21,10 +22,10 @@ export default function ExpensesPage() {
   const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!businessId || !storeId) return;
+    if (!businessId || !storeId || !canManage) return;
     const result = await apiRequest<{ expenses: Expense[] }>("/expenses", { businessId, storeId });
     setExpenses(result.expenses);
-  }, [businessId, storeId]);
+  }, [businessId, storeId, canManage]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load expenses.")); }, [refresh]);
 
   async function submit(event: FormEvent) {
@@ -46,6 +47,7 @@ export default function ExpensesPage() {
   const total = expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
 
   return <DashboardShell title="Expenses" description="Record store expenses and reconcile cash payouts with the drawer.">
+    {!canManage ? <div className="panel"><p className="helper-text">Your role does not have finance/expense management access.</p></div> : <>
     {error && <div className="inline-error">{error}</div>}{message && <div className="success-notice">{message}</div>}
     <div className="module-layout">
       <section className="panel form-panel"><div className="eyebrow">NEW EXPENSE</div><h2>Record an expense</h2>
@@ -64,5 +66,6 @@ export default function ExpensesPage() {
         {expenses.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Expense</th><th>Category</th><th>Amount</th><th>Method</th><th>Date</th></tr></thead><tbody>{expenses.map((expense) => <tr key={expense.id}><td><strong>{expense.expenseNumber}</strong><small>{expense.description}</small></td><td>{expense.category}</td><td>{money(expense.amountMinor)}</td><td><span className="tag">{expense.paymentMethod}</span></td><td>{new Date(expense.incurredAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>No expenses recorded</h3><p>Store expenses will appear here as immutable records.</p></div>}
       </section>
     </div>
+    </>}
   </DashboardShell>;
 }

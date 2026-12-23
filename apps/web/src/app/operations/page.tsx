@@ -12,14 +12,15 @@ const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export default function OperationsPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canManage = permissions.includes("stores.manage");
   const [session, setSession] = useState<Session | null>(null); const [events, setEvents] = useState<DrawerEvent[]>([]); const [schedule, setSchedule] = useState<DaySchedule[]>([]);
   const [cashEventType, setCashEventType] = useState("cash_in"); const [cashAmount, setCashAmount] = useState(""); const [cashNote, setCashNote] = useState("");
   const [opening, setOpening] = useState("0"); const [closing, setClosing] = useState("");
   const [error, setError] = useState(""); const [message, setMessage] = useState(""); const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!businessId || !storeId) return;
+    if (!businessId || !storeId || !canManage) return;
     const [day, hours] = await Promise.all([
       apiRequest<{ currentDay: { session: Session; events: DrawerEvent[]; expectedCashMinor: number } | null }>("/operations/day/current", { businessId, storeId }),
       apiRequest<{ schedule: DaySchedule[] }>("/operations/schedule", { businessId, storeId })
@@ -29,7 +30,7 @@ export default function OperationsPage() {
     setSchedule(hours.schedule.length ? hours.schedule : Array.from({ length: 7 }, (_, dayOfWeek) => ({
       dayOfWeek, isClosed: dayOfWeek === 0, opensAt: dayOfWeek === 0 ? null : "09:00", closesAt: dayOfWeek === 0 ? null : "21:00"
     })));
-  }, [businessId, storeId]);
+  }, [businessId, storeId, canManage]);
 
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load store operations.")); }, [refresh]);
 
@@ -74,6 +75,7 @@ export default function OperationsPage() {
   }
 
   return <DashboardShell title="Store operations" description="Configure local opening hours and reconcile the daily cash drawer.">
+    {!canManage ? <div className="panel"><p className="helper-text">Your role does not have store operations management access.</p></div> : <>
     {error && <div className="inline-error">{error}</div>}{message && <div className="success-notice">{message}</div>}
     <div className="module-layout">
       <section className="panel"><div className="eyebrow">DAILY SESSION</div><h2>{session ? "Store day is open" : "Store day is closed"}</h2>
@@ -96,5 +98,6 @@ export default function OperationsPage() {
         <p className="helper-text">Times use the store timezone. Schedule does not automatically open or close the store yet.</p>
       </section>
     </div>
+    </>}
   </DashboardShell>;
 }

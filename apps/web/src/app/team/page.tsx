@@ -13,7 +13,8 @@ type TeamMember = {
 };
 
 export default function TeamPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canManage = permissions.includes("members.manage");
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [email, setEmail] = useState("");
@@ -25,14 +26,14 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!businessId) return;
+    if (!businessId || !canManage) return;
     const [memberResult, storeResult] = await Promise.all([
       apiRequest<{ members: TeamMember[] }>("/team/members", { businessId }),
       apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`)
     ]);
     setMembers(memberResult.members); setStores(storeResult.stores);
     setSelectedStoreIds((current) => current.length ? current.filter((id) => storeResult.stores.some((store) => store.id === id)) : storeId ? [storeId] : storeResult.stores.slice(0, 1).map((store) => store.id));
-  }, [businessId, storeId]);
+  }, [businessId, storeId, canManage]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load team.")); }, [refresh]);
 
   async function addMember(event: FormEvent) {
@@ -61,6 +62,7 @@ export default function TeamPage() {
   }
 
   return <DashboardShell title="Team & access" description="Assign verified users to roles and restrict them to selected stores.">
+    {!canManage ? <div className="panel"><p className="helper-text">Your role does not have team membership management access.</p></div> : <>
     {error && <div className="inline-error">{error}</div>}{message && <div className="success-notice">{message}</div>}
     <div className="module-layout">
       <section className="panel form-panel"><div className="eyebrow">ADD TEAM MEMBER</div><h2>Grant business access</h2>
@@ -77,5 +79,6 @@ export default function TeamPage() {
         {members.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Employee</th><th>Role</th><th>Store access</th><th>Status</th><th></th></tr></thead><tbody>{members.map((member) => <tr key={member.membershipId}><td><strong>{member.displayName || member.email}</strong><small>{member.email}</small></td><td><span className="tag">{member.roleKey}</span></td><td>{member.storeAccessMode === "all_stores" ? "All stores" : member.stores.map((store) => store.storeName).join(", ") || "No stores"}</td><td>{member.status}</td><td>{member.roleKey !== "owner" && member.status !== "removed" && <button className="link-button danger-link" disabled={loading} onClick={() => removeMember(member.membershipId)}>Remove</button>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>No team members</h3><p>Add verified employees to grant access to this business.</p></div>}
       </section>
     </div>
+    </>}
   </DashboardShell>;
 }

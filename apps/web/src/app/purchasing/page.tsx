@@ -11,7 +11,8 @@ type Receipt = { id: string; receiptNumber: string; totalCostMinor: number; rece
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function PurchasingPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canManage = permissions.includes("purchasing.manage");
   const [products, setProducts] = useState<Product[]>([]); const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [supplierName, setSupplierName] = useState(""); const [supplierPhone, setSupplierPhone] = useState("");
@@ -20,7 +21,7 @@ export default function PurchasingPage() {
   const [error, setError] = useState(""); const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!businessId || !storeId) return;
+    if (!businessId || !storeId || !canManage) return;
     const [p, s, r] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ suppliers: Supplier[] }>("/suppliers", { businessId }),
@@ -29,7 +30,7 @@ export default function PurchasingPage() {
     setProducts(p.products); setSuppliers(s.suppliers); setReceipts(r.receipts);
     if (!supplierId && s.suppliers[0]) setSupplierId(s.suppliers[0].id);
     if (!productId && p.products[0]) setProductId(p.products[0].id);
-  }, [businessId, storeId, supplierId, productId]);
+  }, [businessId, storeId, supplierId, productId, canManage]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load purchasing data.")); }, [refresh]);
 
   async function addSupplier(event: FormEvent) {
@@ -57,7 +58,7 @@ export default function PurchasingPage() {
   }
 
   return <DashboardShell title="Purchasing" description="Manage suppliers and record goods physically received at this store.">
-    <div className="module-layout">
+    {!canManage ? <div className="panel"><p className="helper-text">Your role does not have purchasing management access.</p></div> : <div className="module-layout">
       <section className="panel form-panel"><div className="eyebrow">SUPPLIER DIRECTORY</div><h2>Add supplier</h2><form onSubmit={addSupplier}>
         <label className="field"><span>Supplier name</span><input required value={supplierName} onChange={(e) => setSupplierName(e.target.value)} /></label>
         <label className="field"><span>Phone (optional)</span><input value={supplierPhone} onChange={(e) => setSupplierPhone(e.target.value)} /></label>
@@ -73,6 +74,6 @@ export default function PurchasingPage() {
         {error && <div className="inline-error">{error}</div>}
         {receipts.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Receipt</th><th>Total cost</th><th>Received</th></tr></thead><tbody>{receipts.map((r) => <tr key={r.id}><td><strong>{r.receiptNumber}</strong></td><td>{money(r.totalCostMinor)}</td><td>{new Date(r.receivedAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>No receipts yet</h3><p>Supplier deliveries recorded here increase the store's stock balance.</p></div>}
       </section>
-    </div>
+    </div>}
   </DashboardShell>;
 }

@@ -8,13 +8,14 @@ import { apiRequest } from "@/lib/api";
 type Sale = { id: string; receiptNumber: string; totalMinor: number; subtotalMinor: number; taxMinor: number; createdAt: number };
 type SaleItem = { id: string; productNameSnapshot: string; productSkuSnapshot: string; quantityMicros: number; lineTotalMinor: number };
 type SaleDetail = { sale: Sale; items: SaleItem[]; payments: Array<{ method: string; amountMinor: number; reference: string | null }> };
-type ReturnRecord = { id: string; returnNumber: string; refundTotalMinor: number; items: Array<{ saleItemId: string; quantityMicros: number; refundMinor: number; restock: boolean }>; refunds: Array<{ method: string; amountMinor: number }> };
+type ReturnRecord = { id: string; returnNumber: string; returnType: string; refundTotalMinor: number; items: Array<{ saleItemId: string; quantityMicros: number; refundMinor: number; restock: boolean }>; refunds: Array<{ method: string; amountMinor: number }> };
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 
 export default function SalesPage() {
   const { businessId, storeId, permissions } = useBusinessContext();
   const canRefund = permissions.includes("pos.refund");
+  const canVoid = permissions.includes("pos.void");
   const [sales, setSales] = useState<Sale[]>([]);
   const [selected, setSelected] = useState<SaleDetail | null>(null);
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
@@ -81,6 +82,27 @@ export default function SalesPage() {
     finally { setLoading(false); }
   }
 
+
+  async function voidSale() {
+    if (!selected || !canVoid || returns.length > 0) return;
+    if (!window.confirm(`Void receipt ${selected.sale.receiptNumber} and refund ${money(selected.sale.totalMinor)}? This reverses all items and cannot be undone.`)) return;
+    setError(""); setLoading(true);
+    try {
+      await apiRequest(`/sales/${selected.sale.id}/void`, {
+        method: "POST", businessId, storeId,
+        body: {
+          idempotencyKey: crypto.randomUUID(),
+          reason: reason || "Full sale void",
+          refunds: [{ method: refundMethod, amountMinor: selected.sale.totalMinor }]
+        }
+      });
+      setReason("");
+      await openSale(selected.sale.id);
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to void sale."); }
+    finally { setLoading(false); }
+  }
+
   return <DashboardShell title="Sales & returns" description="Review completed sales, receipts and controlled return workflows.">
     {error && <div className="inline-error">{error}</div>}
     <div className="sales-layout">
@@ -93,7 +115,7 @@ export default function SalesPage() {
           <div className="receipt-total"><span>Total</span><strong>{money(selected.sale.totalMinor)}</strong></div>
           <div className="eyebrow receipt-subhead">PAYMENT ALLOCATIONS</div>{selected.payments.map((payment, index) => <div className="receipt-line" key={index}><span>{payment.method}{payment.reference ? ` · ${payment.reference}` : ""}</span><strong>{money(payment.amountMinor)}</strong></div>)}
           {canRefund && <><div className="divider-line" /><div className="eyebrow">RETURNS & REFUNDS</div>
-          {returns.length > 0 && <div className="return-history">{returns.map((r) => <div className="receipt-line" key={r.id}><span><strong>{r.returnNumber}</strong><small>{r.items.reduce((sum, item) => sum + item.quantityMicros, 0) / 1e6} units returned</small></span><strong>{money(r.refundTotalMinor)}</strong></div>)}</div>}
+          {returns.length > 0 && <div className="return-history">{returns.map((r) => <div className="receipt-line" key={r.id}><span><strong>{r.returnNumber}</strong><small>{r.returnType === "void" ? "Full sale void" : `${r.items.reduce((sum, item) => sum + item.quantityMicros, 0) / 1e6} units returned`}</small></span><strong>{money(r.refundTotalMinor)}</strong></div>)}</div>}
           <div className="return-form">
             <h3>Process a return</h3>
             {selected.items.map((item) => {
@@ -106,6 +128,13 @@ export default function SalesPage() {
             <div className="receipt-total"><span>Calculated refund</span><strong>{money(returnPreview.total)}</strong></div>
             <button className="secondary-button full-width" disabled={loading || !returnPreview.lines.length} onClick={submitReturn}>{loading ? "Processing…" : "Record return"}</button>
             <p className="helper-text">Restock only items that passed inspection. Cash refunds require sufficient cash in the open drawer. Provider-side refunds are not initiated by this screen.</p>
+          </div></>}
+          {canVoid && <><div className="divider-line" /><div className="void-section">
+            <div className="eyebrow">MANAGER CONTROL</div><h3>Void entire sale</h3>
+            <p className="helper-text">This creates an immutable reversal, restocks every original item and records a full-value refund. A sale with any prior return cannot be voided.</p>
+            <label className="field"><span>Full refund method</span><select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+            <button className="secondary-button full-width" disabled={loading || returns.length > 0} onClick={voidSale}>{loading ? "Processing…" : `Void sale · ${money(selected.sale.totalMinor)} refund`}</button>
+            {returns.length > 0 && <p className="helper-text">This sale already has a return or void record and cannot be voided.</p>}
           </div></>}
         </> : <div className="empty-state"><p>Choose a receipt to inspect its line and payment snapshots.</p></div>}
       </section>

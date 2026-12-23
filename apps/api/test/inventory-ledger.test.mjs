@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { sql } from "drizzle-orm";
 import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import {
@@ -64,8 +65,8 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
 
     const count = await db.select().from(inventoryMovements);
     assert.equal(count.length, 2);
-    await assert.rejects(db.run((await import("drizzle-orm")).sql`UPDATE inventory_movements SET note = 'tampered' WHERE id = ${sale.movement.id}`));
-    await assert.rejects(db.run((await import("drizzle-orm")).sql`DELETE FROM inventory_movements WHERE id = ${sale.movement.id}`));
+    await assert.rejects(db.run(sql`UPDATE inventory_movements SET note = 'tampered' WHERE id = ${sale.movement.id}`));
+    await assert.rejects(db.run(sql`DELETE FROM inventory_movements WHERE id = ${sale.movement.id}`));
 
     await assert.rejects(createProduct(db, context, {
       sku: product.sku.toLowerCase(), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 100

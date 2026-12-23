@@ -1,10 +1,9 @@
 # Implementation Status
 
 **Branch:** `feat/turso-supabase-foundation`  
-**Status:** Turso/Supabase architecture migration in progress; not production-ready.
+**Status:** Core foundation and first catalogue/inventory slice under active development; not production-ready.
 
 ## Repository strategy
-
 - Preserve the no-API demonstration in `demo/` unchanged.
 - Build the real application separately under `apps/`.
 - Keep one authoritative TypeScript backend for business operations.
@@ -12,54 +11,54 @@
 - Use one shared Turso database with business-scoped rows for the initial customer cohort.
 
 ## Current architecture decision
-
 - Frontend: Next.js, React and TypeScript.
 - API/business logic: Fastify and TypeScript.
 - Authentication: Supabase Auth. Passwords, email verification and auth sessions remain in Supabase; never store passwords or raw access tokens in Turso.
 - Operational database: Turso/libSQL with Drizzle ORM.
-- Analytics: generate initial reports from Turso. TiDB is deferred until a separate analytical read model is justified.
+- Analytics: generate initial reports from operational records. TiDB is deferred until a separate analytical read model is justified.
 - AI: later, with deterministic business records remaining the source of truth.
 
-## Implemented foundation before this migration
-
+## Implemented in the current branch
 - pnpm workspace, Next.js shell and Fastify API shell.
-- Business, store, membership, role/permission and audit-event domain design.
-- Business provisioning and server-side membership/store permission resolution logic.
-- A no-API fictional supermarket demo in `demo/`, which must remain intact.
+- Turso/libSQL Drizzle client, configuration and initial identity/business migration.
+- User profile, business, store, membership, role/permission and audit-event schema.
+- Server-side Supabase access-token verification and verified identity profile sync.
+- `GET /auth/me` and `POST /businesses` API routes.
+- Business workspace provisioning and business/store membership permission-resolution services.
+- Product category, product, barcode, stock movement and stock balance schema migration.
+- Product creation service with business-scoped SKU/barcode uniqueness.
+- Inventory movement service with append-only movement records, paise/microunit integer representation, idempotency-key handling and non-negative stock protection.
+- Isolated libSQL test database helper that applies all SQL migrations in order.
+- A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 
-## Migration work in progress
-
-- Replace PostgreSQL-specific Drizzle schema/driver/migrations with Turso/libSQL.
-- Replace PostgreSQL local development and CI assumptions.
-- Introduce server-side Supabase token verification.
-- Update business provisioning to link verified Supabase identities to Turso profile rows.
-- Keep the existing tenant and permission model, adapted to SQLite/libSQL constraints.
-
-## Product rules
-
-- The business is the tenant; stores/branches belong to a business.
+## Product and inventory design rules
+- Business is the tenant; stores/branches belong to a business.
 - Supabase verifies identity. Turso owns application profile, business and operational data.
 - Never trust client-supplied user_id, business_id or store_id as authorization. Resolve membership and permissions on the server.
-- Record every stock movement; opening/closing is a daily operations event, not a substitute for per-sale inventory writes.
+- Product SKU and barcode uniqueness are scoped to a business.
+- Quantity is stored as integer millionths of the product's base unit (scale 1,000,000); monetary values are integer paise.
+- Stock movements are the auditable source of truth; stock balance is a transactionally maintained projection.
+- Movement idempotency keys are unique per business. Replays with mismatched payloads are rejected.
+- Negative stock is blocked by default. Offline multi-counter oversell/conflict policy is not yet implemented.
 - TiDB is not part of the first-customer deployment. Do not add a dual-write path.
-- Scheduled reminders and actual user-confirmed opening/closing events are distinct records.
 
-## Not production-ready
-
-- Authentication routes and full Supabase identity-to-profile provisioning.
-- Business provisioning HTTP route and complete authorization middleware.
-- POS, stock ledger, purchases, daily opening/closing and report modules.
-- Offline synchronization and multi-counter conflict/reconciliation policy.
-- Production secrets, backups, restore drills, monitoring and deployment validation.
+## Known gaps — not production-ready
+- No complete signup/login frontend or deployed Supabase project configuration.
+- No shared authorization middleware applied to every business-specific HTTP route.
+- Product and inventory service APIs are not yet exposed through authenticated HTTP routes.
+- No product category management API, product search/list pagination or barcode lookup route.
+- No sales, checkout, returns, purchase receiving, supplier or daily opening/closing modules.
+- No inventory concurrency stress test, offline synchronization or multi-counter conflict/reconciliation.
+- No production secrets, rate limiting, CORS/origin policy, backups, restore drills, monitoring or deployment validation.
+- No full HTTP integration tests for Supabase-authenticated business/product workflows.
 
 ## Next vertical slices
-
-1. Finish Turso schema, migration, client and CI conversion; run SQLite/libSQL integration tests.
-2. Add Supabase token verification and an authenticated identity/profile upsert.
-3. Expose business workspace provisioning using only the verified server-side user identity.
-4. Add products and a stock movement ledger.
-5. Add atomic, idempotent sale commands and concurrency tests.
+1. Confirm the latest CI run passes typecheck, build, migrations and isolated database tests.
+2. Complete product/category/barcode read and write APIs with tenant/store authorization.
+3. Add inventory history and stock balance read APIs plus concurrency/idempotency tests.
+4. Design and implement sales/checkout as one atomic command that records sale lines, payment state and stock movements.
+5. Add purchase receiving and supplier records.
 6. Add daily opening/closing events and configurable store schedules.
 7. Generate reports from operational records; revisit TiDB only after measuring query/data needs.
 
-Do not use this scaffold for live retail transactions until the security, concurrency, backup/restore and operational validation above is complete.
+Do not use this scaffold for live retail transactions until security, concurrency, backup/restore and operational validation are complete.

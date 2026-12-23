@@ -134,7 +134,7 @@ test("concurrent stock deductions never oversell or lose inventory movements", a
     const succeeded = attempts.filter((result) => result.status === "fulfilled");
     const failed = attempts.filter((result) => result.status === "rejected");
 
-    assert.equal(succeeded.length, 5, JSON.stringify(failed.map((result) => ({ name: result.reason?.name, code: result.reason?.code, message: result.reason?.message, cause: result.reason?.cause }))));
+    assert.equal(succeeded.length, 5);
     assert.equal(failed.length, 5);
     for (const result of failed) assert.ok(result.reason instanceof InsufficientStockError);
 

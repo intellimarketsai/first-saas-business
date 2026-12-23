@@ -1,0 +1,16 @@
+export async function withSqliteWriteRetry<T>(operation: () => Promise<T>, maxAttempts = 12): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const candidate = error as { code?: string; message?: string; cause?: { code?: string } };
+      const code = candidate.code ?? candidate.cause?.code ?? "";
+      const message = candidate.message ?? "";
+      const isBusy = /SQLITE_BUSY|SQLITE_LOCKED|\\bBUSY\\b|\\bLOCKED\\b/i.test(`${code} ${message}`);
+      if (!isBusy || attempt >= maxAttempts - 1) throw error;
+      const exponentialDelay = Math.min(25 * (2 ** attempt), 750);
+      const jitter = Math.floor(Math.random() * 40);
+      await new Promise((resolve) => setTimeout(resolve, exponentialDelay + jitter));
+    }
+  }
+}

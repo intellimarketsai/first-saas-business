@@ -4,6 +4,7 @@ import {
   auditEvents, inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry } from "../../db/sqlite-retry.js";
 
 export type RetailBusinessContext = {
   businessId: string;
@@ -20,20 +21,6 @@ export class InventoryConflictError extends Error {
 }
 export class InsufficientStockError extends Error {
   constructor() { super("The movement would make available stock negative."); this.name = "InsufficientStockError"; }
-}
-
-async function withSqliteWriteRetry<T>(operation: () => Promise<T>, maxAttempts = 8): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    try { return await operation(); }
-    catch (error) {
-      const candidate = error as { code?: string; message?: string };
-      const code = candidate.code ?? "";
-      const message = candidate.message ?? "";
-      const isBusy = /SQLITE_BUSY|SQLITE_LOCKED|\bBUSY\b|\bLOCKED\b/i.test(`${code} ${message}`);
-      if (!isBusy || attempt >= maxAttempts - 1) throw error;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(20 * (2 ** attempt), 500)));
-    }
-  }
 }
 
 const BASE_UNITS = new Set(["each", "g", "kg", "ml", "l", "pack", "box", "metre"]);
@@ -177,7 +164,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       occurredAt: input.occurredAt ?? now
     }).returning();
     return { movement, balance: updatedBalance, replayed: false };
-  }));
+  }), { behavior: "immediate" }));
 }
 
 export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {

@@ -5,6 +5,7 @@ import {
   saleItems, salePayments, sales, storeCounters
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry } from "../../db/sqlite-retry.js";
 import { InsufficientStockError, type RetailBusinessContext } from "../inventory/inventory.service.js";
 import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
 
@@ -76,7 +77,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     businessId: context.businessId, storeId, customerId, items: normalizedItems, payments: normalizedPayments
   })).digest("hex");
 
-  return db.transaction(async (tx: any) => {
+  return withSqliteWriteRetry(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(sales).where(and(
       eq(sales.businessId, context.businessId),
       eq(sales.idempotencyKey, idempotencyKey)
@@ -203,7 +204,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     });
 
     return { sale, items: pricedItems.map((item) => ({ ...item, saleId })), payments: normalizedPayments, replayed: false };
-  });
+  }, { behavior: "immediate" }));
 }
 
 export async function listSales(db: any, context: RetailBusinessContext, limit = 50) {

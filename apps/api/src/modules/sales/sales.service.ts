@@ -7,7 +7,7 @@ import {
 import { assertPermission } from "../business/business.service.js";
 import { InsufficientStockError, type RetailBusinessContext } from "../inventory/inventory.service.js";
 
-const PAYMENT_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "store_credit", "other"]);
+const PAYMENT_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
 const QUANTITY_SCALE = 1_000_000n;
 
 export class SaleValidationError extends Error {

@@ -365,7 +365,7 @@ export function buildApp() {
               type: "object", additionalProperties: false,
               required: ["method", "amountMinor"],
               properties: {
-                method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "store_credit", "other"] },
+                method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
                 amountMinor: { type: "integer", minimum: 1 },
                 reference: { type: ["string", "null"], maxLength: 160 }
               }

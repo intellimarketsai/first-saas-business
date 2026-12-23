@@ -59,7 +59,7 @@ CREATE TABLE sale_payments (
   business_id TEXT NOT NULL,
   store_id TEXT NOT NULL,
   sale_id TEXT NOT NULL,
-  method TEXT NOT NULL CHECK (method IN ('cash','upi','card','bank_transfer','store_credit','other')),
+  method TEXT NOT NULL CHECK (method IN ('cash','upi','card','bank_transfer','other')),
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
   reference TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),

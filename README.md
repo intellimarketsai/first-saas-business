@@ -153,6 +153,7 @@ The web application runs on port 3000 and the API on port 4000 by default. Confi
 - [Sale returns and refunds](docs/SALES_RETURNS_DESIGN.md)
 - [Supplier and goods receiving](docs/PURCHASING_RECEIVING_DESIGN.md)
 - [Store-day and cash drawer operations](docs/STORE_OPERATIONS_DESIGN.md)
+- [Store expense ledger](docs/EXPENSES_DESIGN.md)
 
 ## Guiding Rule
 

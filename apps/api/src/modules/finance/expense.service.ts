@@ -84,7 +84,7 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
       metadata: { expenseNumber, category, amountMinor: input.amountMinor, paymentMethod: input.paymentMethod }
     });
     return { expense, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }
 
 export async function listExpenses(db: any, context: RetailBusinessContext, limit = 100) {

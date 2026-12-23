@@ -137,7 +137,7 @@ export async function openStoreDay(db: any, context: RetailBusinessContext, inpu
       metadata: { businessDate, openingCashMinor: input.openingCashMinor }
     });
     return { session, expectedCashMinor: input.openingCashMinor, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }
 
 export async function closeStoreDay(db: any, context: RetailBusinessContext, input: {
@@ -194,7 +194,7 @@ export async function closeStoreDay(db: any, context: RetailBusinessContext, inp
       metadata: { expectedCashMinor, closingCashCountedMinor: input.closingCashCountedMinor, varianceMinor }
     });
     return { session: closed, expectedCashMinor, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }
 
 export async function getCurrentStoreDay(db: any, context: RetailBusinessContext) {
@@ -317,5 +317,5 @@ export async function recordCashAdjustment(db: any, context: RetailBusinessConte
       metadata: { eventType: input.eventType, amountDeltaMinor, note }
     });
     return { event, expectedCashMinor: await cashBalance(tx, context, session.id), replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }

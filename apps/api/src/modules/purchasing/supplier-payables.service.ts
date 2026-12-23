@@ -85,7 +85,7 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       metadata: { supplierId: input.supplierId, invoiceNumber, totalMinor: input.totalMinor, goodsReceiptId }
     });
     return { invoice, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }
 
 export async function listSupplierInvoices(db: any, context: RetailBusinessContext) {
@@ -177,5 +177,5 @@ export async function recordSupplierInvoicePayment(db: any, context: RetailBusin
       metadata: { invoiceId, amountMinor: input.amountMinor, paymentMethod: input.paymentMethod }
     });
     return { payment, balanceDueMinor: balanceDueMinor - input.amountMinor, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }

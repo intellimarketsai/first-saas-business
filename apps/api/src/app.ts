@@ -3,7 +3,7 @@ import { createDatabase } from "./db/client.js";
 import {
   BusinessAccessDeniedError,
   BusinessProvisioningError,
-  createBusinessWorkspace,
+  createBusinessWorkspace, listAccessibleStores, listBusinessesForUser,
   resolveBusinessContext,
   syncSupabaseIdentity
 } from "./modules/business/business.service.js";
@@ -758,6 +758,41 @@ export function buildApp() {
       database = createDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { schedule: await setStoreOperatingSchedule(database.db, context, request.body.days) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/businesses", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      await syncSupabaseIdentity(database.db, identity);
+      return { businesses: await listBusinessesForUser(database.db, identity.id) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Params: { businessId: string } }>("/businesses/:businessId/stores", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      await syncSupabaseIdentity(database.db, identity);
+      return {
+        stores: await listAccessibleStores(database.db, {
+          userId: identity.id, businessId: request.params.businessId
+        })
+      };
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

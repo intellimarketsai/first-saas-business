@@ -28,6 +28,7 @@ import {
   InsufficientCashDrawerBalanceError, openStoreDay, recordCashAdjustment,
   setStoreOperatingSchedule, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
+import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -82,10 +83,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -835,6 +836,58 @@ export function buildApp() {
       database = createDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordCashAdjustment(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get<{ Querystring: { limit?: number } }>("/expenses", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { expenses: await listExpenses(database.db, context, request.query.limit) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: {
+      category: string; description: string; amountMinor: number;
+      paymentMethod: string; idempotencyKey: string; reference?: string | null;
+    };
+  }>("/expenses", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["category", "description", "amountMinor", "paymentMethod", "idempotencyKey"],
+        properties: {
+          category: { type: "string", minLength: 1, maxLength: 80 },
+          description: { type: "string", minLength: 1, maxLength: 500 },
+          amountMinor: { type: "integer", minimum: 1 },
+          paymentMethod: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          reference: { type: ["string", "null"], maxLength: 160 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await createExpense(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);

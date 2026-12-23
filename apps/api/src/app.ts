@@ -1088,5 +1088,21 @@ export function buildApp() {
     }
   });
 
+
+  app.get("/business-context", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { context };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
   return app;
 }

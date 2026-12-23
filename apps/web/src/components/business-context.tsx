@@ -6,6 +6,8 @@ type BusinessContextValue = {
   businessId: string | null;
   storeId: string | null;
   ready: boolean;
+  permissions: string[];
+  setPermissions: (permissions: string[]) => void;
   setSelection: (businessId: string | null, storeId: string | null) => void;
   clearSelection: () => void;
 };
@@ -18,6 +20,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [permissions, setPermissions] = useState<string[]>([]);
 
   useEffect(() => {
     setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
@@ -34,10 +37,10 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
     else window.localStorage.removeItem(STORE_KEY);
   }, []);
 
-  const clearSelection = useCallback(() => setSelection(null, null), [setSelection]);
+  const clearSelection = useCallback(() => { setSelection(null, null); setPermissions([]); }, [setSelection]);
 
   return (
-    <BusinessContext.Provider value={{ businessId, storeId, ready, setSelection, clearSelection }}>
+    <BusinessContext.Provider value={{ businessId, storeId, ready, permissions, setPermissions, setSelection, clearSelection }}>
       {children}
     </BusinessContext.Provider>
   );

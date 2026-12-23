@@ -13,15 +13,15 @@ type Store = { id: string; name: string; code: string; timeZone: string };
 
 const navigation = [
   { href: "/dashboard", label: "Overview", icon: "◫" },
-  { href: "/pos", label: "Point of sale", icon: "▣" },
-  { href: "/products", label: "Products", icon: "▤" },
-  { href: "/customers", label: "Customers", icon: "♙" },
-  { href: "/team", label: "Team & access", icon: "♧" },
-  { href: "/inventory", label: "Inventory", icon: "▥" },
-  { href: "/purchasing", label: "Purchasing", icon: "↙" },
-  { href: "/sales", label: "Sales & returns", icon: "↗" },
-  { href: "/expenses", label: "Expenses", icon: "−" },
-  { href: "/operations", label: "Store operations", icon: "◷" }
+  { href: "/pos", label: "Point of sale", icon: "▣", permission: "pos.sell" },
+  { href: "/products", label: "Products", icon: "▤", permission: "products.read" },
+  { href: "/customers", label: "Customers", icon: "♙", permission: "sales.read" },
+  { href: "/team", label: "Team & access", icon: "♧", permission: "members.manage" },
+  { href: "/inventory", label: "Inventory", icon: "▥", permission: "inventory.read" },
+  { href: "/purchasing", label: "Purchasing", icon: "↙", permission: "purchasing.manage" },
+  { href: "/sales", label: "Sales & returns", icon: "↗", permission: "sales.read" },
+  { href: "/expenses", label: "Expenses", icon: "−", permission: "billing.manage" },
+  { href: "/operations", label: "Store operations", icon: "◷", permission: "stores.manage" }
 ];
 
 export function DashboardShell({ children, title, description }: {
@@ -29,7 +29,7 @@ export function DashboardShell({ children, title, description }: {
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { businessId, storeId, ready: contextReady, setSelection, clearSelection } = useBusinessContext();
+  const { businessId, storeId, ready: contextReady, permissions, setPermissions, setSelection, clearSelection } = useBusinessContext();
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,6 +69,15 @@ export function DashboardShell({ children, title, description }: {
     return () => { active = false; };
   }, [businessId, contextReady, setSelection, storeId]);
 
+  useEffect(() => {
+    if (!contextReady || !businessId) return;
+    let active = true;
+    apiRequest<{ context: { permissions: string[] } }>("/business-context", { businessId, storeId })
+      .then(({ context }) => { if (active) setPermissions(context.permissions); })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Unable to load access permissions."); });
+    return () => { active = false; };
+  }, [businessId, contextReady, setPermissions, storeId]);
+
   const selectedBusiness = useMemo(() => businesses.find((row) => row.id === businessId) ?? null, [businesses, businessId]);
   const selectedStore = useMemo(() => stores.find((row) => row.id === storeId) ?? null, [stores, storeId]);
 
@@ -86,7 +95,7 @@ export function DashboardShell({ children, title, description }: {
           <Link href="/dashboard" className="app-brand"><span className="app-brand-mark">B</span><span>Business OS</span></Link>
           <div className="sidebar-caption">WORKSPACE</div>
           <nav className="app-nav">
-            {navigation.map((item) => (
+            {navigation.filter((item) => !("permission" in item) || !item.permission || permissions.includes(item.permission)).map((item) => (
               <Link key={item.href} href={item.href} className={pathname === item.href ? "app-nav-link active" : "app-nav-link"}>
                 <span className="nav-icon">{item.icon}</span>{item.label}
               </Link>

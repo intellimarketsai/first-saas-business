@@ -78,7 +78,16 @@ export default function OperationsPage() {
     <div className="module-layout">
       <section className="panel"><div className="eyebrow">DAILY SESSION</div><h2>{session ? "Store day is open" : "Store day is closed"}</h2>
         {session ? <><div className="session-summary"><div><span>Business date</span><strong>{session.businessDate}</strong></div><div><span>Expected cash</span><strong>{money(session.expectedCashMinor ?? 0)}</strong></div></div>
-          <form onSubmit={closeDay}><label className="field"><span>Counted closing cash (₹)</span><input type="number" min="0" step="0.01" required value={closing} onChange={(e) => setClosing(e.target.value)} /></label><button className="primary-button" disabled={loading}>Close store day</button></form></> :
+          <form onSubmit={closeDay}><label className="field"><span>Counted closing cash (₹)</span><input type="number" min="0" step="0.01" required value={closing} onChange={(e) => setClosing(e.target.value)} /></label><button className="primary-button" disabled={loading}>Close store day</button></form>
+          <div className="divider-line" /><div className="eyebrow">CASH DRAWER</div><h3 className="subsection-title">Record cash movement</h3>
+          <form onSubmit={addCashEvent}>
+            <label className="field"><span>Movement type</span><select value={cashEventType} onChange={(e) => setCashEventType(e.target.value)}><option value="cash_in">Cash in</option><option value="cash_out">Cash out</option><option value="cash_drop">Cash drop</option><option value="cash_payout">Cash payout</option></select></label>
+            <label className="field"><span>Amount (₹)</span><input type="number" min="0.01" step="0.01" required value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} /></label>
+            <label className="field"><span>Note</span><input value={cashNote} onChange={(e) => setCashNote(e.target.value)} maxLength={500} /></label>
+            <button className="secondary-button full-width" disabled={loading}>Record cash movement</button>
+          </form>
+          <div className="drawer-events"><div className="eyebrow">DRAWER LEDGER</div>{events.map((event) => <div className="receipt-line" key={event.id}><span>{event.eventType.replaceAll("_", " ")}<small>{event.note || new Date(event.occurredAt).toLocaleTimeString()}</small></span><strong className={event.amountDeltaMinor < 0 ? "negative-value" : "positive-value"}>{event.amountDeltaMinor > 0 ? "+" : ""}{money(event.amountDeltaMinor)}</strong></div>)}</div>
+        </> :
           <form onSubmit={openDay}><p className="form-intro">Opening a session enables POS checkout and starts the cash drawer ledger.</p><label className="field"><span>Opening cash float (₹)</span><input type="number" min="0" step="0.01" required value={opening} onChange={(e) => setOpening(e.target.value)} /></label><button className="primary-button" disabled={loading}>Open store day</button></form>}
       </section>
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">WEEKLY HOURS</div><h2>Operating schedule</h2></div></div>

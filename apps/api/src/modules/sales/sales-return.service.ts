@@ -5,6 +5,7 @@ import {
   saleRefunds, saleReturnItems, saleReturns, sales, storeCounters
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
 
@@ -64,7 +65,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
     businessId: context.businessId, storeId, saleId, items, refunds, reason
   })).digest("hex");
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(saleReturns).where(and(
       eq(saleReturns.businessId, context.businessId),
       eq(saleReturns.idempotencyKey, idempotencyKey)
@@ -211,7 +212,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       metadata: { saleId, returnNumber, refundTotalMinor, itemCount: persistedItems.length }
     });
     return { return: returnRecord, items: persistedItems, refunds, replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }
 
 export async function listSaleReturns(db: any, context: RetailBusinessContext, saleId: string) {

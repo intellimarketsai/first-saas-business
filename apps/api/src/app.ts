@@ -25,8 +25,8 @@ import {
 } from "./modules/sales/sales-return.service.js";
 import {
   closeStoreDay, getCurrentStoreDay, getStoreOperatingSchedule,
-  InsufficientCashDrawerBalanceError, openStoreDay, setStoreOperatingSchedule,
-  StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
+  InsufficientCashDrawerBalanceError, openStoreDay, recordCashAdjustment,
+  setStoreOperatingSchedule, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
@@ -801,6 +801,41 @@ export function buildApp() {
           userId: identity.id, businessId: request.params.businessId
         })
       };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.post<{
+    Body: {
+      eventType: "cash_in" | "cash_out" | "cash_drop" | "cash_payout";
+      amountMinor: number; idempotencyKey: string; note?: string | null;
+    };
+  }>("/operations/cash-events", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["eventType", "amountMinor", "idempotencyKey"],
+        properties: {
+          eventType: { type: "string", enum: ["cash_in", "cash_out", "cash_drop", "cash_payout"] },
+          amountMinor: { type: "integer", minimum: 1 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          note: { type: ["string", "null"], maxLength: 500 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await recordCashAdjustment(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

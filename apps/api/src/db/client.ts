@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { schema } from "./schema.js";
 
-export function createDatabase(
+export async function createDatabase(
   url = process.env.TURSO_DATABASE_URL,
   authToken = process.env.TURSO_AUTH_TOKEN
 ) {
@@ -14,6 +14,13 @@ export function createDatabase(
     url,
     authToken: authToken || undefined
   });
+
+  try {
+    await client.execute("PRAGMA foreign_keys = ON");
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
 
   return {
     db: drizzle(client, { schema }),

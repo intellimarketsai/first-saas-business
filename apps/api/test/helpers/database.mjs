@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/libsql";
 export async function createTestDatabase() {
   const directory = await mkdtemp(join(tmpdir(), "ai-bos-test-"));
   const client = createClient({ url: `file:${join(directory, "test.db")}` });
+  await client.execute("PRAGMA foreign_keys = ON");
   const db = drizzle(client);
   try {
     const migrationsDirectory = fileURLToPath(new URL("../../drizzle", import.meta.url));

@@ -47,6 +47,7 @@ CREATE TABLE sale_items (
   line_total_minor INTEGER NOT NULL CHECK (line_total_minor >= 0),
   unit_cost_minor INTEGER NOT NULL CHECK (unit_cost_minor >= 0),
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+  CONSTRAINT sale_items_business_store_id_unique UNIQUE (business_id, store_id, id),
   CONSTRAINT sale_items_sale_fk FOREIGN KEY (business_id, store_id, sale_id)
     REFERENCES sales (business_id, store_id, id) ON DELETE RESTRICT,
   CONSTRAINT sale_items_product_fk FOREIGN KEY (business_id, product_id)

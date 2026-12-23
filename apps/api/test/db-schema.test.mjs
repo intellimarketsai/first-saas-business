@@ -1,3 +1,8 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { createDatabase } from "../dist/db/client.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -57,5 +62,17 @@ test("Turso migration seeds roles and blocks cross-business store assignments", 
     }));
   } finally {
     await close();
+  }
+});
+
+test("runtime database factory enables foreign key enforcement on its connection", async () => {
+  const path = join(tmpdir(), `ai-bos-foreign-keys-${randomUUID()}.db`);
+  const database = await createDatabase(`file:${path}`);
+  try {
+    const result = await database.db.run(sql`PRAGMA foreign_keys`);
+    assert.equal(Number(result.rows[0].foreign_keys), 1);
+  } finally {
+    await database.close();
+    await rm(path, { force: true });
   }
 });

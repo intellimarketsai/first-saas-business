@@ -5,6 +5,7 @@ import {
   inventoryMovements, products, storeCounters, suppliers
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
+import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
 const SCALE = 1_000_000n;
@@ -88,7 +89,7 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
     businessId: context.businessId, storeId, supplierId: input.supplierId, items
   })).digest("hex");
 
-  return db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(goodsReceipts).where(and(
       eq(goodsReceipts.businessId, context.businessId),
       eq(goodsReceipts.idempotencyKey, idempotencyKey)
@@ -187,7 +188,7 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
       metadata: { receiptNumber, supplierId: input.supplierId, totalCostMinor, itemCount: receiptLines.length }
     });
     return { receipt, items: receiptLines, replayed: false };
-  });
+  }, { behavior: "immediate" })));
 }
 
 export async function listGoodsReceipts(db: any, context: RetailBusinessContext, limit = 50) {

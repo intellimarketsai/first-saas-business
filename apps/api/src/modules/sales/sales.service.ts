@@ -77,7 +77,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     businessId: context.businessId, storeId, customerId, items: normalizedItems, payments: normalizedPayments
   })).digest("hex");
 
-  return withSqliteWriteRetry(() => db.transaction(async (tx: any) => {
+  return withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(sales).where(and(
       eq(sales.businessId, context.businessId),
       eq(sales.idempotencyKey, idempotencyKey)

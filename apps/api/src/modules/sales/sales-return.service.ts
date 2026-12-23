@@ -6,6 +6,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
+import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
 
 const REFUND_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
 
@@ -135,6 +136,11 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       throw new SaleReturnValidationError("A zero-value return cannot contain refund allocations.");
     }
 
+    const cashRefundMinor = refunds.filter((refund) => refund.method === "cash")
+      .reduce((sum, refund) => sum + refund.amountMinor, 0);
+    const storeDay = cashRefundMinor > 0 ? await findOpenStoreDay(tx, context) : null;
+    if (cashRefundMinor > 0 && !storeDay) throw new StoreDayNotOpenError();
+
     const now = new Date();
     const [counter] = await tx.insert(storeCounters).values({
       businessId: context.businessId, storeId, counterKey: "sale_return",
@@ -158,6 +164,13 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
         id: randomUUID(), businessId: context.businessId, storeId, returnId,
         method: refund.method as any, amountMinor: refund.amountMinor, reference: refund.reference
       })));
+    }
+    if (cashRefundMinor > 0 && storeDay) {
+      await recordCashDrawerEventInTransaction(tx, context, storeDay.id, {
+        eventType: "cash_refund", amountDeltaMinor: -cashRefundMinor,
+        idempotencyKey: `sale_return:${returnId}:cash`,
+        referenceType: "sale_return", referenceId: returnId, occurredAt: now
+      });
     }
 
     for (const item of returnLines) {

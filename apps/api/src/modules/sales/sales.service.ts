@@ -6,6 +6,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { InsufficientStockError, type RetailBusinessContext } from "../inventory/inventory.service.js";
+import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
 
 const PAYMENT_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
 const QUANTITY_SCALE = 1_000_000n;
@@ -91,6 +92,9 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
       return { sale: existing, items: existingItems, payments: existingPayments, replayed: true };
     }
 
+    const storeDay = await findOpenStoreDay(tx, context);
+    if (!storeDay) throw new StoreDayNotOpenError();
+
     const pricedItems = [];
     let subtotalMinor = 0n;
     let discountMinor = 0n;
@@ -171,6 +175,16 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
       id: randomUUID(), businessId: context.businessId, storeId, saleId,
       method: payment.method as any, amountMinor: payment.amountMinor, reference: payment.reference
     })));
+    const cashPaidMinor = normalizedPayments
+      .filter((payment) => payment.method === "cash")
+      .reduce((sum, payment) => sum + payment.amountMinor, 0);
+    if (cashPaidMinor > 0) {
+      await recordCashDrawerEventInTransaction(tx, context, storeDay.id, {
+        eventType: "cash_sale", amountDeltaMinor: cashPaidMinor,
+        idempotencyKey: `sale:${saleId}:cash`, referenceType: "sale", referenceId: saleId,
+        occurredAt: now
+      });
+    }
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "sale.completed", entityType: "sale", entityId: saleId,

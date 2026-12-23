@@ -15,6 +15,10 @@ import {
   recordInventoryMovement
 } from "./modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
+import {
+  createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
+  PurchaseConflictError, PurchaseValidationError, receiveGoods
+} from "./modules/purchasing/purchasing.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -69,10 +73,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -416,6 +420,128 @@ export function buildApp() {
       const result = await getSale(database.db, context, request.params.saleId);
       if (!result) return reply.code(404).send({ error: "Sale not found." });
       return result;
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/suppliers", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { suppliers: await listSuppliers(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: { name: string; phone?: string | null; email?: string | null; gstin?: string | null };
+  }>("/suppliers", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 180 },
+          phone: { type: ["string", "null"], maxLength: 40 },
+          email: { type: ["string", "null"], maxLength: 254 },
+          gstin: { type: ["string", "null"], maxLength: 15 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const supplier = await createSupplier(database.db, context, request.body);
+      return reply.code(201).send({ supplier });
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Querystring: { limit?: number } }>("/purchasing/receipts", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { receipts: await listGoodsReceipts(database.db, context, request.query.limit) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Params: { receiptId: string } }>("/purchasing/receipts/:receiptId", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await getGoodsReceipt(database.db, context, request.params.receiptId);
+      if (!result) return reply.code(404).send({ error: "Goods receipt not found." });
+      return result;
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: {
+      supplierId: string; idempotencyKey: string;
+      items: Array<{ productId: string; quantityMicros: number; unitCostMinor: number }>;
+    };
+  }>("/purchasing/receipts", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["supplierId", "idempotencyKey", "items"],
+        properties: {
+          supplierId: { type: "string", minLength: 1 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          items: {
+            type: "array", minItems: 1, maxItems: 100,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["productId", "quantityMicros", "unitCostMinor"],
+              properties: {
+                productId: { type: "string", minLength: 1 },
+                quantityMicros: { type: "integer", minimum: 1 },
+                unitCostMinor: { type: "integer", minimum: 0 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await receiveGoods(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

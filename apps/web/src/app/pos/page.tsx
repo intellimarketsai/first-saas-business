@@ -28,7 +28,7 @@ export default function PosPage() {
   const [receipt, setReceipt] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkoutKey, setCheckoutKey] = useState<string | null>(null);
-  const [isOnline, setIsOnline] = useState(true);
+  const [isOnline, setIsOnline] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;

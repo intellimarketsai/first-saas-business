@@ -109,9 +109,23 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
 export function buildApp(dependencies: { createDatabase?: typeof createDatabase; verifyAccessToken?: AccessTokenVerifier } = {}) {
   const databaseFactory = dependencies.createDatabase ?? createDatabase;
   const verifyAccessToken = dependencies.verifyAccessToken;
+  let databasePromise: Promise<Awaited<ReturnType<typeof createDatabase>>> | undefined;
+  const getDatabase = () => {
+    if (!databasePromise) {
+      databasePromise = Promise.resolve().then(() => databaseFactory()).catch((error) => {
+        databasePromise = undefined;
+        throw error;
+      });
+    }
+    return databasePromise;
+  };
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test"
   });
+  app.addHook("onClose", async () => {
+    if (databasePromise) await (await databasePromise).close();
+  });
+
   const allowedOrigins = (process.env.WEB_ORIGINS || "http://localhost:3000")
     .split(",").map((origin) => origin.trim()).filter(Boolean);
   app.register(cors, {
@@ -129,13 +143,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   app.get("/ready", async (_request, reply) => {
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       await database.db.run(sql`SELECT 1`);
       return { status: "ready", database: "reachable" };
     } catch {
       return reply.code(503).send({ status: "not_ready", database: "unavailable" });
-    } finally {
-      await database?.close();
     }
   });
 
@@ -144,13 +156,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const profile = await syncSupabaseIdentity(database.db, identity);
       return { user: profile };
     } catch {
       return reply.code(503).send({ error: "The application database is temporarily unavailable." });
-    } finally {
-      await database?.close();
     }
   });
 
@@ -182,7 +192,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       await syncSupabaseIdentity(database.db, identity);
       const workspace = await createBusinessWorkspace(database.db, {
         ownerUserId: identity.id,
@@ -194,8 +204,6 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
         return reply.code(400).send({ error: error.message });
       }
       return reply.code(503).send({ error: "The business workspace could not be created." });
-    } finally {
-      await database?.close();
     }
   });
 
@@ -205,13 +213,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { products: await listProducts(database.db, context, request.query.q ?? "", request.query.limit) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -244,14 +250,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await createProduct(database.db, context, request.body);
       return reply.code(201).send({ product });
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -260,13 +264,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { balances: await getInventoryBalances(database.db, context, request.query.productId) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -275,13 +277,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { movements: await listInventoryMovements(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -313,14 +313,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordInventoryMovement(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -330,13 +328,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { categories: await listProductCategories(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -355,14 +351,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const category = await createProductCategory(database.db, context, request.body);
       return reply.code(201).send({ category });
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -371,15 +365,13 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await findProductByBarcode(database.db, context, request.params.barcode);
       if (!product) return reply.code(404).send({ error: "Product not found." });
       return { product };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -430,14 +422,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSale(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -447,13 +437,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { sales: await listSales(database.db, context, request.query.limit) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -462,15 +450,13 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await getSale(database.db, context, request.params.saleId);
       if (!result) return reply.code(404).send({ error: "Sale not found." });
       return result;
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -480,13 +466,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { suppliers: await listSuppliers(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -509,14 +493,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const supplier = await createSupplier(database.db, context, request.body);
       return reply.code(201).send({ supplier });
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -525,13 +507,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { receipts: await listGoodsReceipts(database.db, context, request.query.limit) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -540,15 +520,13 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await getGoodsReceipt(database.db, context, request.params.receiptId);
       if (!result) return reply.code(404).send({ error: "Goods receipt not found." });
       return result;
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -585,14 +563,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await receiveGoods(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -602,13 +578,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { returns: await listSaleReturns(database.db, context, request.params.saleId) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -659,14 +633,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSaleReturn(database.db, context, request.params.saleId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -700,14 +672,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSaleVoid(database.db, context, request.params.saleId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -716,13 +686,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { currentDay: await getCurrentStoreDay(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -745,14 +713,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await openStoreDay(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -775,14 +741,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await closeStoreDay(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 200).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -792,13 +756,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { schedule: await getStoreOperatingSchedule(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -834,13 +796,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { schedule: await setStoreOperatingSchedule(database.db, context, request.body.days) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -850,13 +810,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       await syncSupabaseIdentity(database.db, identity);
       return { businesses: await listBusinessesForUser(database.db, identity.id) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -865,7 +823,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       await syncSupabaseIdentity(database.db, identity);
       return {
         stores: await listAccessibleStores(database.db, {
@@ -874,8 +832,6 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -903,14 +859,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordCashAdjustment(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -920,13 +874,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { expenses: await listExpenses(database.db, context, request.query.limit) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -955,14 +907,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createExpense(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -972,13 +922,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { customers: await listCustomers(database.db, context, request.query.q) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1002,14 +950,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await createCustomer(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1018,15 +964,13 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await getCustomer(database.db, context, request.params.customerId);
       if (!result) return reply.code(404).send({ error: "Customer not found." });
       return result;
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1036,13 +980,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { summary: await getDailySummary(database.db, context, request.query.date) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1078,14 +1020,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await updateProduct(database.db, context, request.params.productId, request.body);
       return { product };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1095,13 +1035,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { members: await listTeamMembers(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1128,14 +1066,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await addTeamMember(database.db, context, request.body);
       return reply.code(201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1144,13 +1080,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return await removeTeamMember(database.db, context, request.params.membershipId);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1160,13 +1094,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       return { context };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1176,13 +1108,11 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { invoices: await listSupplierInvoices(database.db, context) };
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1211,14 +1141,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSupplierInvoice(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 
@@ -1243,14 +1171,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
-      database = await databaseFactory();
+      database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordSupplierInvoicePayment(database.db, context, request.params.invoiceId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
-    } finally {
-      await database?.close();
     }
   });
 

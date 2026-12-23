@@ -303,7 +303,7 @@ The stack is a working proposal. Each critical component must pass a proof of co
 | Web UI | React + Next.js | Owner/manager/admin application | Proposed |
 | Styling | Tailwind CSS | Styling | Proposed |
 | UI components | shadcn/ui | Reusable components | Proposed |
-| Core API | TypeScript API layer | Authoritative business operations | Preferred; framework TBD |
+| Core API | Fastify + TypeScript | Authoritative business operations | Selected for the modular-monolith API |
 | AI/analytics | Python | AI orchestration, analysis and ML workers | Proposed |
 | Python API | FastAPI | Separate Python service if useful | Optional |
 | Primary DB | Turso/libSQL | Initial operational application data for the first small-customer cohort | Selected; validate transactions, concurrency, backup/restore and limits |

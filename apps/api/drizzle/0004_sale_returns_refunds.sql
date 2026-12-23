@@ -8,7 +8,7 @@ CREATE TABLE sale_returns (
   return_number TEXT NOT NULL,
   processed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   reason TEXT,
-  refund_total_minor INTEGER NOT NULL CHECK (refund_total_minor > 0),
+  refund_total_minor INTEGER NOT NULL CHECK (refund_total_minor >= 0),
   idempotency_key TEXT NOT NULL,
   request_fingerprint TEXT NOT NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),

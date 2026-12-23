@@ -742,8 +742,8 @@ export function buildApp() {
               properties: {
                 dayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
                 isClosed: { type: "boolean" },
-                opensAt: { type: ["string", "null"], pattern: "^(?:[01]\\\\d|2[0-3]):[0-5]\\\\d$" },
-                closesAt: { type: ["string", "null"], pattern: "^(?:[01]\\\\d|2[0-3]):[0-5]\\\\d$" }
+                opensAt: { type: ["string", "null"], pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" },
+                closesAt: { type: ["string", "null"], pattern: "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$" }
               }
             }
           }

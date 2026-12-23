@@ -42,6 +42,8 @@ export default function PosPage() {
     const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000);
     return sum + gross + roundHalfUp(gross * line.product.taxRateBps, 10_000);
   }, 0), [cart]);
+  const paymentTotal = useMemo(() => payments.reduce((sum, payment) => sum + payment.amountMinor, 0), [payments]);
+  const paymentDifference = total - paymentTotal;
 
   async function scanBarcode(event: FormEvent) {
     event.preventDefault(); setError("");

@@ -1,6 +1,6 @@
 # Sale Returns and Refunds — Initial Domain Contract
 
-**Status:** Partial returns/refund allocations implemented; not production-certified.
+**Status:** Partial returns and full-sale voids implemented; not production-certified.
 
 ## Return request
 - A return is scoped to the original sale, business and store.
@@ -28,7 +28,7 @@ One Turso transaction:
 
 Any validation or write failure rolls back the return, refund allocations, counter and stock changes.
 
-## Refund allocation limitations
+## Full-sale void\n- Only owner/admin/manager roles receive `pos.void` by default.\n- A void is rejected if any prior return/void exists for the sale.\n- The void must include every original sale line at its full sold quantity and restock every line.\n- Refund allocations must equal the full original sale total.\n- A void is stored as a separate immutable return record with `return_type = void`, a `V-` number, `sale.voided` audit event and compensating stock movements. The original sale and payment rows remain unchanged.\n- Idempotency replay is supported; a second void with a different key is rejected.\n\n## Refund allocation limitations
 - Recorded methods: cash, UPI, card, bank transfer and other.
 - The system records refund allocations; it does not initiate or verify provider-side refunds.
 - Refund method is not yet reconciled against the original tender allocations.
@@ -38,7 +38,7 @@ Any validation or write failure rolls back the return, refund allocations, count
 Sales, sale items, payments, returns, return items, refund allocations and inventory movements cannot be updated or deleted. Corrections must be represented by additional reversal/adjustment records.
 
 ## Explicit exclusions
-- No full sale void workflow or exchanges.
+- No exchanges.
 - No provider API integration or settlement reconciliation.
 - No original-tender refund enforcement.
 - No return reason code catalogue, inspection/quality-control workflow or restock approval.

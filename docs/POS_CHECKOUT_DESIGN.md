@@ -42,15 +42,15 @@ If any item is out of stock or any insert/constraint fails, the transaction roll
 - Read APIs require the `sales.read` permission and a server-validated store context.
 
 ## Immutability and corrections
-Completed sales, sale lines, payment allocations and stock movements cannot be updated or deleted at the database level. Returns, voids, refunds and corrections must be represented by separate reversal/adjustment records and compensating stock movements. Those workflows are not yet implemented.
+Completed sales, sale lines, payment allocations and stock movements cannot be updated or deleted at the database level. Partial returns and full-sale voids are represented by separate immutable return/reversal records, refund allocations and compensating stock movements. Exchanges are not yet implemented.
 
-## Explicit exclusions
+## Corrections and full voids\n- Partial returns are recorded against original sale-item IDs, with cumulative quantity caps and prorated original line value.\n- A full void is allowed only before any prior return, requires the complete original item set to be restocked and the full original sale total to be allocated to refund methods.\n- Full void requires the `pos.void` permission (owner/admin/manager by default), creates a separate `V-` record and audit event, and never edits/deletes the original sale.\n- Refund allocations are records only; external payment providers are not called.\n\n## Explicit exclusions
 - No provider-side payment verification or settlement reconciliation.
 - No cash tender/change-due accounting.
 - No sale-level discount allocation; only line discounts.
-- No returns, refunds, exchanges or voids.
+- No exchanges or return-policy/approval workflow.
 - No GST component split or statutory invoice certification.
 - No offline checkout or multi-counter conflict resolution.
-- No production concurrency, backup/restore or load certification.
+- Concurrency tests cover simultaneous stock deductions, checkout and cash payouts, but no production load, multi-instance, backup/restore or disaster-recovery certification.
 
 Do not use the current checkout implementation for live transactions until the excluded workflows and operational controls are validated.

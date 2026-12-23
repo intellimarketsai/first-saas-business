@@ -16,6 +16,7 @@ export default function PosPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedProduct, setSelectedProduct] = useState("");
   const [qty, setQty] = useState("1");
+  const [barcode, setBarcode] = useState("");
   const [method, setMethod] = useState("cash");
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
@@ -33,6 +34,21 @@ export default function PosPage() {
     const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000);
     return sum + gross + roundHalfUp(gross * line.product.taxRateBps, 10_000);
   }, 0), [cart]);
+
+  async function scanBarcode(event: FormEvent) {
+    event.preventDefault(); setError("");
+    if (!barcode.trim()) return;
+    try {
+      const result = await apiRequest<{ product: Product }>(`/products/by-barcode/${encodeURIComponent(barcode.trim())}`, { businessId });
+      const product = result.product;
+      setCart((current) => {
+        const existing = current.find((line) => line.product.id === product.id);
+        if (existing) return current.map((line) => line.product.id === product.id ? { ...line, quantityMicros: line.quantityMicros + 1_000_000 } : line);
+        return [...current, { product, quantityMicros: 1_000_000 }];
+      });
+      setBarcode("");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Barcode was not found."); }
+  }
 
   function addLine(event: FormEvent) {
     event.preventDefault(); setError("");
@@ -66,6 +82,7 @@ export default function PosPage() {
   return <DashboardShell title="Point of sale" description="Create a sale using server-side catalogue prices and tax rules.">
     <div className="pos-layout">
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEW TRANSACTION</div><h2>Cart</h2></div><span className="count-chip">{cart.length} lines</span></div>
+        <form onSubmit={scanBarcode} className="barcode-form"><label className="field"><span>Scan barcode</span><input autoFocus value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan or type barcode, then press Enter" /></label><button className="secondary-button">Find item</button></form>
         <form onSubmit={addLine} className="inline-form"><label className="field grow"><span>Product</span><select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label><label className="field qty-field"><span>Qty</span><input type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></label><button className="secondary-button add-button">Add</button></form>
         {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)}</td><td>{money(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) + roundHalfUp(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) * line.product.taxRateBps, 10000))}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
       </section>

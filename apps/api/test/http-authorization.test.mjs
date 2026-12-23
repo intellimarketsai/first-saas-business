@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { eq } from "drizzle-orm";
+import { buildApp } from "../dist/app.js";
+import { createTestDatabase } from "./helpers/database.mjs";
+import { createBusinessWorkspace, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
+import { memberships, roles } from "../dist/db/schema.js";
+
+test("HTTP routes enforce authentication, tenant/store boundaries and role permissions", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  const owner = {
+    id: randomUUID(),
+    email: `http-owner-${suffix}@example.test`,
+    displayName: "HTTP Test Owner",
+    emailVerifiedAt: new Date()
+  };
+  const outsider = {
+    id: randomUUID(),
+    email: `http-outsider-${suffix}@example.test`,
+    displayName: "HTTP Test Outsider",
+    emailVerifiedAt: new Date()
+  };
+  const unverified = {
+    id: randomUUID(),
+    email: `http-unverified-${suffix}@example.test`,
+    displayName: "Unverified User",
+    emailVerifiedAt: null
+  };
+
+  try {
+    await syncSupabaseIdentity(db, owner);
+    await syncSupabaseIdentity(db, outsider);
+    const ownerWorkspace = await createBusinessWorkspace(db, {
+      ownerUserId: owner.id,
+      businessName: "HTTP Owner Business",
+      storeName: "Owner Store",
+      storeCode: `HO-${suffix.slice(0, 6)}`
+    });
+    const outsiderWorkspace = await createBusinessWorkspace(db, {
+      ownerUserId: outsider.id,
+      businessName: "HTTP Outsider Business",
+      storeName: "Outsider Store",
+      storeCode: `HX-${suffix.slice(0, 6)}`
+    });
+
+    const cashierRole = (await db.select().from(roles).where(eq(roles.key, "cashier")))[0];
+    await db.update(memberships)
+      .set({ roleId: cashierRole.id })
+      .where(eq(memberships.id, ownerWorkspace.membership.id));
+
+    const identities = new Map([
+      ["owner-token", owner],
+      ["outsider-token", outsider],
+      ["unverified-token", unverified]
+    ]);
+    const app = buildApp({
+      createDatabase: () => ({ db, close: async () => {} }),
+      verifyAccessToken: async (token) => identities.get(token) ?? null
+    });
+
+    try {
+      const missingToken = await app.inject({ method: "GET", url: "/products" });
+      assert.equal(missingToken.statusCode, 401);
+
+      const invalidToken = await app.inject({
+        method: "GET", url: "/products",
+        headers: { authorization: "Bearer invalid-token" }
+      });
+      assert.equal(invalidToken.statusCode, 401);
+
+      const unverifiedResponse = await app.inject({
+        method: "GET", url: "/products",
+        headers: {
+          authorization: "Bearer unverified-token",
+          "x-business-id": ownerWorkspace.business.id
+        }
+      });
+      assert.equal(unverifiedResponse.statusCode, 403);
+
+      const missingBusiness = await app.inject({
+        method: "GET", url: "/products",
+        headers: { authorization: "Bearer owner-token" }
+      });
+      assert.equal(missingBusiness.statusCode, 400);
+
+      const crossTenant = await app.inject({
+        method: "GET", url: "/products",
+        headers: {
+          authorization: "Bearer owner-token",
+          "x-business-id": outsiderWorkspace.business.id
+        }
+      });
+      assert.equal(crossTenant.statusCode, 403);
+
+      const foreignStore = await app.inject({
+        method: "GET", url: "/products",
+        headers: {
+          authorization: "Bearer owner-token",
+          "x-business-id": ownerWorkspace.business.id,
+          "x-store-id": outsiderWorkspace.store.id
+        }
+      });
+      assert.equal(foreignStore.statusCode, 403);
+
+      const allowedRead = await app.inject({
+        method: "GET", url: "/products",
+        headers: {
+          authorization: "Bearer owner-token",
+          "x-business-id": ownerWorkspace.business.id
+        }
+      });
+      assert.equal(allowedRead.statusCode, 200);
+      assert.deepEqual(allowedRead.json(), { products: [] });
+
+      const deniedWrite = await app.inject({
+        method: "POST", url: "/products",
+        headers: {
+          authorization: "Bearer owner-token",
+          "content-type": "application/json",
+          "x-business-id": ownerWorkspace.business.id
+        },
+        payload: {
+          sku: `SKU-${suffix.slice(0, 8)}`,
+          name: "Permission Test Product",
+          baseUnit: "each",
+          sellingPriceMinor: 100
+        }
+      });
+      assert.equal(deniedWrite.statusCode, 403);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await close();
+  }
+});

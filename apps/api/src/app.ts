@@ -37,10 +37,16 @@ import {
   SupplierPayableConflictError, SupplierPayableValidationError
 } from "./modules/purchasing/supplier-payables.service.js";
 
-async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
-  let auth: ReturnType<typeof createSupabaseAuth>;
+type AccessTokenVerifier = (accessToken: string) => Promise<VerifiedIdentity | null>;
+
+async function authenticatedIdentity(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  verifyAccessToken?: AccessTokenVerifier
+): Promise<VerifiedIdentity | null> {
+  let verify: AccessTokenVerifier;
   try {
-    auth = createSupabaseAuth();
+    verify = verifyAccessToken ?? ((token) => createSupabaseAuth().verifyAccessToken(token));
   } catch {
     reply.code(503).send({ error: "Authentication is not configured." });
     return null;
@@ -52,7 +58,7 @@ async function authenticatedIdentity(request: FastifyRequest, reply: FastifyRepl
     return null;
   }
 
-  const identity = await auth.verifyAccessToken(token);
+  const identity = await verify(token);
   if (!identity) {
     reply.code(401).send({ error: "The access token is invalid or expired." });
     return null;
@@ -99,7 +105,9 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
 }
 
-export function buildApp() {
+export function buildApp(dependencies: { createDatabase?: typeof createDatabase; verifyAccessToken?: AccessTokenVerifier } = {}) {
+  const databaseFactory = dependencies.createDatabase ?? createDatabase;
+  const verifyAccessToken = dependencies.verifyAccessToken;
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test"
   });
@@ -118,11 +126,11 @@ export function buildApp() {
   }));
 
   app.get("/auth/me", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const profile = await syncSupabaseIdentity(database.db, identity);
       return { user: profile };
     } catch {
@@ -156,11 +164,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       await syncSupabaseIdentity(database.db, identity);
       const workspace = await createBusinessWorkspace(database.db, {
         ownerUserId: identity.id,
@@ -179,11 +187,11 @@ export function buildApp() {
 
 
   app.get<{ Querystring: { q?: string; limit?: number } }>("/products", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { products: await listProducts(database.db, context, request.query.q ?? "", request.query.limit) };
     } catch (error) {
@@ -218,11 +226,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await createProduct(database.db, context, request.body);
       return reply.code(201).send({ product });
@@ -234,11 +242,11 @@ export function buildApp() {
   });
 
   app.get<{ Querystring: { productId?: string } }>("/inventory/balances", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { balances: await getInventoryBalances(database.db, context, request.query.productId) };
     } catch (error) {
@@ -249,11 +257,11 @@ export function buildApp() {
   });
 
   app.get("/inventory/movements", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { movements: await listInventoryMovements(database.db, context) };
     } catch (error) {
@@ -287,11 +295,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordInventoryMovement(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -304,11 +312,11 @@ export function buildApp() {
 
 
   app.get("/product-categories", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { categories: await listProductCategories(database.db, context) };
     } catch (error) {
@@ -329,11 +337,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const category = await createProductCategory(database.db, context, request.body);
       return reply.code(201).send({ category });
@@ -345,11 +353,11 @@ export function buildApp() {
   });
 
   app.get<{ Params: { barcode: string } }>("/products/by-barcode/:barcode", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await findProductByBarcode(database.db, context, request.params.barcode);
       if (!product) return reply.code(404).send({ error: "Product not found." });
@@ -404,11 +412,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSale(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -421,11 +429,11 @@ export function buildApp() {
 
 
   app.get<{ Querystring: { limit?: number } }>("/sales", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { sales: await listSales(database.db, context, request.query.limit) };
     } catch (error) {
@@ -436,11 +444,11 @@ export function buildApp() {
   });
 
   app.get<{ Params: { saleId: string } }>("/sales/:saleId", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await getSale(database.db, context, request.params.saleId);
       if (!result) return reply.code(404).send({ error: "Sale not found." });
@@ -454,11 +462,11 @@ export function buildApp() {
 
 
   app.get("/suppliers", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { suppliers: await listSuppliers(database.db, context) };
     } catch (error) {
@@ -483,11 +491,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const supplier = await createSupplier(database.db, context, request.body);
       return reply.code(201).send({ supplier });
@@ -499,11 +507,11 @@ export function buildApp() {
   });
 
   app.get<{ Querystring: { limit?: number } }>("/purchasing/receipts", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { receipts: await listGoodsReceipts(database.db, context, request.query.limit) };
     } catch (error) {
@@ -514,11 +522,11 @@ export function buildApp() {
   });
 
   app.get<{ Params: { receiptId: string } }>("/purchasing/receipts/:receiptId", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await getGoodsReceipt(database.db, context, request.params.receiptId);
       if (!result) return reply.code(404).send({ error: "Goods receipt not found." });
@@ -559,11 +567,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await receiveGoods(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -576,11 +584,11 @@ export function buildApp() {
 
 
   app.get<{ Params: { saleId: string } }>("/sales/:saleId/returns", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { returns: await listSaleReturns(database.db, context, request.params.saleId) };
     } catch (error) {
@@ -633,11 +641,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSaleReturn(database.db, context, request.params.saleId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -650,11 +658,11 @@ export function buildApp() {
 
 
   app.get("/operations/day/current", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { currentDay: await getCurrentStoreDay(database.db, context) };
     } catch (error) {
@@ -679,11 +687,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await openStoreDay(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -709,11 +717,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await closeStoreDay(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 200).send(result);
@@ -726,11 +734,11 @@ export function buildApp() {
 
 
   app.get("/operations/schedule", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { schedule: await getStoreOperatingSchedule(database.db, context) };
     } catch (error) {
@@ -768,11 +776,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { schedule: await setStoreOperatingSchedule(database.db, context, request.body.days) };
     } catch (error) {
@@ -784,11 +792,11 @@ export function buildApp() {
 
 
   app.get("/businesses", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       await syncSupabaseIdentity(database.db, identity);
       return { businesses: await listBusinessesForUser(database.db, identity.id) };
     } catch (error) {
@@ -799,11 +807,11 @@ export function buildApp() {
   });
 
   app.get<{ Params: { businessId: string } }>("/businesses/:businessId/stores", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       await syncSupabaseIdentity(database.db, identity);
       return {
         stores: await listAccessibleStores(database.db, {
@@ -837,11 +845,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordCashAdjustment(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -854,11 +862,11 @@ export function buildApp() {
 
 
   app.get<{ Querystring: { limit?: number } }>("/expenses", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { expenses: await listExpenses(database.db, context, request.query.limit) };
     } catch (error) {
@@ -889,11 +897,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createExpense(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -906,11 +914,11 @@ export function buildApp() {
 
 
   app.get<{ Querystring: { q?: string } }>("/customers", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { customers: await listCustomers(database.db, context, request.query.q) };
     } catch (error) {
@@ -936,11 +944,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await createCustomer(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -952,11 +960,11 @@ export function buildApp() {
   });
 
   app.get<{ Params: { customerId: string } }>("/customers/:customerId", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await getCustomer(database.db, context, request.params.customerId);
       if (!result) return reply.code(404).send({ error: "Customer not found." });
@@ -970,11 +978,11 @@ export function buildApp() {
 
 
   app.get<{ Querystring: { date?: string } }>("/reports/daily-summary", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { summary: await getDailySummary(database.db, context, request.query.date) };
     } catch (error) {
@@ -1012,11 +1020,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const product = await updateProduct(database.db, context, request.params.productId, request.body);
       return { product };
@@ -1029,11 +1037,11 @@ export function buildApp() {
 
 
   app.get("/team/members", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { members: await listTeamMembers(database.db, context) };
     } catch (error) {
@@ -1062,11 +1070,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       const result = await addTeamMember(database.db, context, request.body);
       return reply.code(201).send(result);
@@ -1078,11 +1086,11 @@ export function buildApp() {
   });
 
   app.delete<{ Params: { membershipId: string } }>("/team/members/:membershipId", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return await removeTeamMember(database.db, context, request.params.membershipId);
     } catch (error) {
@@ -1094,11 +1102,11 @@ export function buildApp() {
 
 
   app.get("/business-context", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request);
       return { context };
     } catch (error) {
@@ -1110,11 +1118,11 @@ export function buildApp() {
 
 
   app.get("/supplier-invoices", async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       return { invoices: await listSupplierInvoices(database.db, context) };
     } catch (error) {
@@ -1145,11 +1153,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSupplierInvoice(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
@@ -1177,11 +1185,11 @@ export function buildApp() {
       }
     }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: ReturnType<typeof createDatabase> | undefined;
     try {
-      database = createDatabase();
+      database = databaseFactory();
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordSupplierInvoicePayment(database.db, context, request.params.invoiceId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);

@@ -156,6 +156,7 @@ The web application runs on port 3000 and the API on port 4000 by default. Confi
 - [Store expense ledger](docs/EXPENSES_DESIGN.md)
 - [Customer records and CRM](docs/CUSTOMERS_DESIGN.md)
 - [Store-day reporting](docs/REPORTS_DESIGN.md)
+- [Team access](docs/TEAM_ACCESS_DESIGN.md)
 
 ## Guiding Rule
 

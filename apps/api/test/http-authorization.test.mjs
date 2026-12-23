@@ -129,6 +129,21 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
         }
       });
       assert.equal(deniedWrite.statusCode, 403);
+
+      const deniedVoid = await app.inject({
+        method: "POST", url: "/sales/" + randomUUID() + "/void",
+        headers: {
+          authorization: "Bearer owner-token",
+          "content-type": "application/json",
+          "x-business-id": ownerWorkspace.business.id,
+          "x-store-id": ownerWorkspace.store.id
+        },
+        payload: {
+          idempotencyKey: "void-" + suffix,
+          refunds: [{ method: "cash", amountMinor: 100 }]
+        }
+      });
+      assert.equal(deniedVoid.statusCode, 403);
     } finally {
       await app.close();
     }

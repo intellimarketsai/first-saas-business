@@ -1,4 +1,5 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import cors from "@fastify/cors";
 import { createDatabase } from "./db/client.js";
 import {
   BusinessAccessDeniedError,
@@ -93,6 +94,13 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
 export function buildApp() {
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test"
+  });
+  const allowedOrigins = (process.env.WEB_ORIGINS || "http://localhost:3000")
+    .split(",").map((origin) => origin.trim()).filter(Boolean);
+  app.register(cors, {
+    origin: allowedOrigins,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id"]
   });
 
   app.get("/health", async () => ({

@@ -28,6 +28,7 @@ export default function PosPage() {
   const [receipt, setReceipt] = useState("");
   const [loading, setLoading] = useState(false);
   const [checkoutKey, setCheckoutKey] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
@@ -43,6 +44,13 @@ export default function PosPage() {
     setSelectedProduct((current) => current || activeProducts[0]?.id || "");
   }, [businessId, storeId]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load products.")); }, [refresh]);
+  useEffect(() => {
+    const update = () => setIsOnline(window.navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
 
   const stockByProduct = useMemo(() => new Map(balances.map((balance) => [balance.productId, balance.quantityMicros])), [balances]);
 
@@ -96,6 +104,7 @@ export default function PosPage() {
   }
 
   async function checkout() {
+    if (!isOnline) { setError("Connection unavailable. Reconnect and retry the same checkout."); return; }
     setError(""); setReceipt(""); setLoading(true);
     const idempotencyKey = checkoutKey ?? crypto.randomUUID();
     setCheckoutKey(idempotencyKey);
@@ -133,9 +142,9 @@ export default function PosPage() {
         </div>
         <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt}</div>}
-        <button className="primary-button" disabled={!cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
-        <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payments must add up exactly to the sale total. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale.</p>
+        <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payments must add up exactly to the sale total. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>
     </div>
   </DashboardShell>;

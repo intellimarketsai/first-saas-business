@@ -420,6 +420,7 @@ export const saleReturns = sqliteTable("sale_returns", {
   businessId: text("business_id").notNull(),
   storeId: text("store_id").notNull(),
   saleId: text("sale_id").notNull(),
+  returnType: text("return_type").notNull().default("return"),
   returnNumber: text("return_number").notNull(),
   processedByUserId: text("processed_by_user_id").references(() => users.id, { onDelete: "set null" }),
   reason: text("reason"),

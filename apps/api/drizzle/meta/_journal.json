@@ -78,6 +78,13 @@
       "when": 1798042500000,
       "tag": "0010_supplier_payables",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798042800000,
+      "tag": "0011_sale_voids",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,7 @@ export class TeamConflictError extends Error {
 }
 
 export async function listTeamMembers(db: any, context: RetailBusinessContext) {
-  assertPermission(context, "team.manage");
+  assertPermission(context, "members.manage");
   const rows = await db.select({
     membershipId: memberships.id, userId: users.id, email: users.email,
     displayName: users.displayName, roleKey: roles.key, roleName: roles.name,
@@ -44,7 +44,7 @@ export async function listTeamMembers(db: any, context: RetailBusinessContext) {
 export async function addTeamMember(db: any, context: RetailBusinessContext, input: {
   email: string; roleKey: string; storeAccessMode: "all_stores" | "selected_stores"; storeIds?: string[];
 }) {
-  assertPermission(context, "team.manage");
+  assertPermission(context, "members.manage");
   const email = input.email.trim().toLowerCase();
   const roleKey = input.roleKey.trim();
   const storeIds = [...new Set(input.storeIds ?? [])];
@@ -101,7 +101,7 @@ export async function addTeamMember(db: any, context: RetailBusinessContext, inp
 }
 
 export async function removeTeamMember(db: any, context: RetailBusinessContext, membershipId: string) {
-  assertPermission(context, "team.manage");
+  assertPermission(context, "members.manage");
   return db.transaction(async (tx: any) => {
     const [membership] = await tx.select({
       membership: memberships, roleKey: roles.key

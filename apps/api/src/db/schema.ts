@@ -325,15 +325,15 @@ export const salePayments = sqliteTable("sale_payments", {
   businessId: text("business_id").notNull(),
   storeId: text("store_id").notNull(),
   saleId: text("sale_id").notNull(),
-  method: text("method", { enum: ["cash", "upi", "card", "bank_transfer", "store_credit", "other"] }).notNull(),
+  method: text("method", { enum: ["cash", "upi", "card", "bank_transfer", "other"] }).notNull(),
   amountMinor: integer("amount_minor").notNull(),
   reference: text("reference"),
   createdAt: createdAt()
 }, (table) => [
   foreignKey({
     name: "sale_payments_sale_fk",
-    columns: [table.businessId, table.saleId],
-    foreignColumns: [sales.businessId, sales.id]
+    columns: [table.businessId, table.storeId, table.saleId],
+    foreignColumns: [sales.businessId, sales.storeId, sales.id]
   }).onDelete("restrict"),
   index("sale_payments_sale_idx").on(table.businessId, table.saleId)
 ]);

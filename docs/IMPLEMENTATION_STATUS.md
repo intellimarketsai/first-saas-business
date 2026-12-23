@@ -28,6 +28,10 @@
 - Product category, product, barcode, stock movement and stock balance schema migration.
 - Product creation service with business-scoped SKU/barcode uniqueness.
 - Inventory movement service with append-only movement records, paise/microunit integer representation, idempotency-key handling and non-negative stock protection.
+- Product category, product search, barcode lookup, stock balance and movement history HTTP routes with server-resolved business/store permissions.
+- Atomic POS checkout using catalogue prices, per-line discounts/tax, split payment allocations, store-scoped receipt numbering and idempotent requests.
+- Sale history and receipt detail HTTP routes; sale headers, lines, payments and stock movements are written in one database transaction.
+- Database triggers prevent edits/deletions of completed sales, sale lines, payment allocations and inventory movements; corrections require future reversal workflows.
 - Isolated libSQL test database helper that applies all SQL migrations in order.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 
@@ -47,16 +51,18 @@
 - No shared authorization middleware applied to every business-specific HTTP route.
 - Product and inventory service APIs are not yet exposed through authenticated HTTP routes.
 - No product category management API, product search/list pagination or barcode lookup route.
-- No sales, checkout, returns, purchase receiving, supplier or daily opening/closing modules.
+- No returns/refunds/voids, purchase receiving, supplier or daily opening/closing modules.
+- No payment gateway integration; payment rows currently record tender allocations and references only.
+- GST component splitting, invoice compliance and tax calculations still require qualified domain validation.
 - No inventory concurrency stress test, offline synchronization or multi-counter conflict/reconciliation.
 - No production secrets, rate limiting, CORS/origin policy, backups, restore drills, monitoring or deployment validation.
 - No full HTTP integration tests for Supabase-authenticated business/product workflows.
 
 ## Next vertical slices
 1. Confirm the latest CI run passes typecheck, build, migrations and isolated database tests.
-2. Complete product/category/barcode read and write APIs with tenant/store authorization.
-3. Add inventory history and stock balance read APIs plus concurrency/idempotency tests.
-4. Design and implement sales/checkout as one atomic command that records sale lines, payment state and stock movements.
+2. Add HTTP integration tests for authenticated product, inventory and sales routes, including permission denial and cross-tenant/store isolation.
+3. Add inventory concurrency stress tests and safe retry handling for transient libSQL write contention.
+4. Implement returns, voids and refund/reversal workflows without editing immutable source records.
 5. Add purchase receiving and supplier records.
 6. Add daily opening/closing events and configurable store schedules.
 7. Generate reports from operational records; revisit TiDB only after measuring query/data needs.

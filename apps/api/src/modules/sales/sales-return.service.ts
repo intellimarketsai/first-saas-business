@@ -1,0 +1,213 @@
+import { createHash, randomUUID } from "node:crypto";
+import { and, desc, eq, sql } from "drizzle-orm";
+import {
+  auditEvents, inventoryBalances, inventoryMovements, saleItems,
+  saleRefunds, saleReturnItems, saleReturns, sales, storeCounters
+} from "../../db/schema.js";
+import { assertPermission } from "../business/business.service.js";
+import type { RetailBusinessContext } from "../inventory/inventory.service.js";
+
+const REFUND_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
+
+export class SaleReturnValidationError extends Error {
+  constructor(message: string) { super(message); this.name = "SaleReturnValidationError"; }
+}
+export class SaleReturnConflictError extends Error {
+  constructor(message: string) { super(message); this.name = "SaleReturnConflictError"; }
+}
+
+function roundHalfUp(numerator: bigint, denominator: bigint) {
+  return (numerator + denominator / 2n) / denominator;
+}
+
+export async function createSaleReturn(db: any, context: RetailBusinessContext, saleId: string, input: {
+  idempotencyKey: string; reason?: string | null;
+  items: Array<{ saleItemId: string; quantityMicros: number; restock: boolean }>;
+  refunds: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+}) {
+  assertPermission(context, "pos.refund");
+  const storeId = context.storeId;
+  if (!storeId) throw new SaleReturnValidationError("A store-scoped business context is required.");
+  const idempotencyKey = input.idempotencyKey.trim();
+  if (!idempotencyKey || idempotencyKey.length > 160) {
+    throw new SaleReturnValidationError("An idempotency key of 1 to 160 characters is required.");
+  }
+  if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 100) {
+    throw new SaleReturnValidationError("A return must contain between 1 and 100 item lines.");
+  }
+  if (!Array.isArray(input.refunds) || input.refunds.length > 5) {
+    throw new SaleReturnValidationError("A return can contain up to 5 refund allocations.");
+  }
+  const seen = new Set<string>();
+  const items = input.items.map((item) => {
+    if (!item.saleItemId || seen.has(item.saleItemId)) {
+      throw new SaleReturnValidationError("Each original sale line may appear only once in a return.");
+    }
+    seen.add(item.saleItemId);
+    if (!Number.isSafeInteger(item.quantityMicros) || item.quantityMicros <= 0) {
+      throw new SaleReturnValidationError("Return quantity must be a positive integer in millionths of the base unit.");
+    }
+    if (typeof item.restock !== "boolean") throw new SaleReturnValidationError("Each return line must explicitly state whether stock is being restocked.");
+    return { saleItemId: item.saleItemId, quantityMicros: item.quantityMicros, restock: item.restock };
+  });
+  const refunds = input.refunds.map((refund) => {
+    if (!REFUND_METHODS.has(refund.method)) throw new SaleReturnValidationError("Unsupported refund method.");
+    if (!Number.isSafeInteger(refund.amountMinor) || refund.amountMinor <= 0) {
+      throw new SaleReturnValidationError("Refund allocations must be positive integer paise.");
+    }
+    return { method: refund.method, amountMinor: refund.amountMinor, reference: refund.reference?.trim() || null };
+  });
+  const reason = input.reason?.trim() || null;
+  if (reason && reason.length > 500) throw new SaleReturnValidationError("Return reason is too long.");
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    businessId: context.businessId, storeId, saleId, items, refunds, reason
+  })).digest("hex");
+
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(saleReturns).where(and(
+      eq(saleReturns.businessId, context.businessId),
+      eq(saleReturns.idempotencyKey, idempotencyKey)
+    )).limit(1);
+    if (existing) {
+      if (existing.storeId !== storeId || existing.saleId !== saleId || existing.requestFingerprint !== fingerprint) {
+        throw new SaleReturnConflictError("The idempotency key was already used for a different return.");
+      }
+      const existingItems = await tx.select().from(saleReturnItems).where(and(
+        eq(saleReturnItems.businessId, context.businessId),
+        eq(saleReturnItems.storeId, storeId),
+        eq(saleReturnItems.returnId, existing.id)
+      ));
+      const existingRefunds = await tx.select().from(saleRefunds).where(and(
+        eq(saleRefunds.businessId, context.businessId),
+        eq(saleRefunds.storeId, storeId),
+        eq(saleRefunds.returnId, existing.id)
+      ));
+      return { return: existing, items: existingItems, refunds: existingRefunds, replayed: true };
+    }
+
+    const [sale] = await tx.select({ id: sales.id }).from(sales).where(and(
+      eq(sales.id, saleId), eq(sales.businessId, context.businessId), eq(sales.storeId, storeId)
+    )).limit(1);
+    if (!sale) throw new SaleReturnValidationError("The original sale does not exist in this store.");
+
+    const returnLines = [];
+    let refundTotal = 0n;
+    for (const requested of items) {
+      const [original] = await tx.select().from(saleItems).where(and(
+        eq(saleItems.id, requested.saleItemId),
+        eq(saleItems.businessId, context.businessId),
+        eq(saleItems.storeId, storeId),
+        eq(saleItems.saleId, saleId)
+      )).limit(1);
+      if (!original) throw new SaleReturnValidationError("A return line does not belong to the original sale.");
+      const previous = await tx.select().from(saleReturnItems).where(and(
+        eq(saleReturnItems.businessId, context.businessId),
+        eq(saleReturnItems.storeId, storeId),
+        eq(saleReturnItems.saleItemId, original.id)
+      ));
+      const returnedQuantity = previous.reduce((sum: number, row: { quantityMicros: number }) => sum + row.quantityMicros, 0);
+      const returnedRefund = previous.reduce((sum: number, row: { refundMinor: number }) => sum + row.refundMinor, 0);
+      const remainingQuantity = original.quantityMicros - returnedQuantity;
+      const remainingRefund = original.lineTotalMinor - returnedRefund;
+      if (requested.quantityMicros > remainingQuantity) {
+        throw new SaleReturnConflictError("The requested quantity exceeds the quantity still eligible for return.");
+      }
+      let lineRefund = requested.quantityMicros === remainingQuantity
+        ? BigInt(remainingRefund)
+        : roundHalfUp(BigInt(original.lineTotalMinor) * BigInt(requested.quantityMicros), BigInt(original.quantityMicros));
+      if (lineRefund > BigInt(remainingRefund)) lineRefund = BigInt(remainingRefund);
+      const refundMinor = Number(lineRefund);
+      refundTotal += lineRefund;
+      returnLines.push({
+        id: randomUUID(), businessId: context.businessId, storeId,
+        saleItemId: original.id, productId: original.productId,
+        quantityMicros: requested.quantityMicros, refundMinor, restock: requested.restock,
+        unitCostMinor: original.unitCostMinor
+      });
+    }
+    if (refundTotal > BigInt(Number.MAX_SAFE_INTEGER)) throw new SaleReturnValidationError("Refund total exceeds the supported monetary range.");
+    const refundTotalMinor = Number(refundTotal);
+    const allocatedRefund = refunds.reduce((sum, refund) => sum + BigInt(refund.amountMinor), 0n);
+    if (allocatedRefund !== refundTotal) {
+      throw new SaleReturnValidationError("Refund allocations must exactly equal the calculated return value.");
+    }
+    if (refundTotal === 0n && refunds.length > 0) {
+      throw new SaleReturnValidationError("A zero-value return cannot contain refund allocations.");
+    }
+
+    const now = new Date();
+    const [counter] = await tx.insert(storeCounters).values({
+      businessId: context.businessId, storeId, counterKey: "sale_return",
+      currentValue: 1, updatedAt: now
+    }).onConflictDoUpdate({
+      target: [storeCounters.storeId, storeCounters.counterKey],
+      set: { currentValue: sql`${storeCounters.currentValue} + 1`, updatedAt: now }
+    }).returning();
+    const returnId = randomUUID();
+    const returnNumber = `R-${String(counter.currentValue).padStart(8, "0")}`;
+    const [returnRecord] = await tx.insert(saleReturns).values({
+      id: returnId, businessId: context.businessId, storeId, saleId,
+      returnNumber, processedByUserId: context.userId, reason, refundTotalMinor,
+      idempotencyKey, requestFingerprint: fingerprint
+    }).returning();
+
+    const persistedItems = returnLines.map(({ unitCostMinor, ...item }) => ({ ...item, returnId }));
+    await tx.insert(saleReturnItems).values(persistedItems);
+    if (refunds.length > 0) {
+      await tx.insert(saleRefunds).values(refunds.map((refund) => ({
+        id: randomUUID(), businessId: context.businessId, storeId, returnId,
+        method: refund.method as any, amountMinor: refund.amountMinor, reference: refund.reference
+      })));
+    }
+
+    for (const item of returnLines) {
+      if (!item.restock) continue;
+      const [balance] = await tx.select().from(inventoryBalances).where(and(
+        eq(inventoryBalances.businessId, context.businessId),
+        eq(inventoryBalances.storeId, storeId),
+        eq(inventoryBalances.productId, item.productId)
+      )).limit(1);
+      if (!balance) {
+        await tx.insert(inventoryBalances).values({
+          businessId: context.businessId, storeId, productId: item.productId,
+          quantityMicros: item.quantityMicros, updatedAt: now
+        });
+      } else {
+        await tx.update(inventoryBalances).set({
+          quantityMicros: sql`${inventoryBalances.quantityMicros} + ${item.quantityMicros}`,
+          updatedAt: now
+        }).where(and(
+          eq(inventoryBalances.businessId, context.businessId),
+          eq(inventoryBalances.storeId, storeId),
+          eq(inventoryBalances.productId, item.productId)
+        ));
+      }
+      await tx.insert(inventoryMovements).values({
+        id: randomUUID(), businessId: context.businessId, storeId,
+        productId: item.productId, movementType: "customer_return",
+        quantityDeltaMicros: item.quantityMicros, unitCostMinor: item.unitCostMinor,
+        referenceType: "sale_return", referenceId: returnId,
+        idempotencyKey: `sale_return:${returnId}:${item.saleItemId}`,
+        actorUserId: context.userId, occurredAt: now
+      });
+    }
+
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "sale.returned", entityType: "sale_return", entityId: returnId,
+      metadata: { saleId, returnNumber, refundTotalMinor, itemCount: persistedItems.length }
+    });
+    return { return: returnRecord, items: persistedItems, refunds, replayed: false };
+  });
+}
+
+export async function listSaleReturns(db: any, context: RetailBusinessContext, saleId: string) {
+  assertPermission(context, "sales.read");
+  const storeId = context.storeId;
+  if (!storeId) throw new SaleReturnValidationError("A store-scoped business context is required.");
+  return db.select().from(saleReturns).where(and(
+    eq(saleReturns.businessId, context.businessId),
+    eq(saleReturns.storeId, storeId),
+    eq(saleReturns.saleId, saleId)
+  )).orderBy(desc(saleReturns.createdAt));
+}

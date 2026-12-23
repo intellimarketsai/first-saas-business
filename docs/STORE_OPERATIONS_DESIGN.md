@@ -7,7 +7,8 @@
 - A store-day session is assigned the local calendar date derived from the store timezone, not the server timezone.
 - Only one session may exist for a store and local business date.
 - A store cannot open a second session for the same local date after closing.
-- Automatic schedules and scheduled open/close are not implemented.
+- A weekly operating schedule can be configured for all seven weekdays using store-local HH:MM times.
+- The schedule is informational/configurational only; automatic opening/closing and schedule enforcement are not implemented.
 
 ## Opening
 - A manager/owner opens the store day with an opening cash float in integer paise.
@@ -38,7 +39,7 @@ POS cash tender is recorded in the same transaction as the sale and inventory de
 - Closing cash count, expected balance, variance and audit event are one transaction.
 
 ## Explicit exclusions
-- No weekly operating schedule or automatic opening/closing.
+- No automatic opening/closing or schedule enforcement/reminders.
 - No employee shift sessions, cashier-specific drawer assignment or till transfer.
 - No manual cash-in, cash-out, cash-drop or payout API/UI yet.
 - No manager approval workflow for drawer adjustments or high-value refunds.

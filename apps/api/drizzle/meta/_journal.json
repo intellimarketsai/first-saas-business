@@ -29,6 +29,13 @@
       "when": 1798038900000,
       "tag": "0003_purchasing_goods_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798039100000,
+      "tag": "0004_sale_returns_refunds",
+      "breakpoints": true
     }
   ]
 }

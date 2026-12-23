@@ -306,6 +306,7 @@ export const saleItems = sqliteTable("sale_items", {
   unitCostMinor: integer("unit_cost_minor").notNull(),
   createdAt: createdAt()
 }, (table) => [
+  uniqueIndex("sale_items_business_store_id_unique").on(table.businessId, table.storeId, table.id),
   foreignKey({
     name: "sale_items_sale_fk",
     columns: [table.businessId, table.storeId, table.saleId],
@@ -411,10 +412,85 @@ export const goodsReceiptItems = sqliteTable("goods_receipt_items", {
   index("goods_receipt_items_product_idx").on(table.businessId, table.productId)
 ]);
 
+
+export const saleReturns = sqliteTable("sale_returns", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  saleId: text("sale_id").notNull(),
+  returnNumber: text("return_number").notNull(),
+  processedByUserId: text("processed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason"),
+  refundTotalMinor: integer("refund_total_minor").notNull(),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("sale_returns_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("sale_returns_business_store_id_unique").on(table.businessId, table.storeId, table.id),
+  uniqueIndex("sale_returns_number_unique").on(table.businessId, table.storeId, table.returnNumber),
+  uniqueIndex("sale_returns_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "sale_returns_sale_fk",
+    columns: [table.businessId, table.storeId, table.saleId],
+    foreignColumns: [sales.businessId, sales.storeId, sales.id]
+  }).onDelete("restrict"),
+  index("sale_returns_sale_created_idx").on(table.businessId, table.storeId, table.saleId, table.createdAt)
+]);
+
+export const saleReturnItems = sqliteTable("sale_return_items", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  returnId: text("return_id").notNull(),
+  saleItemId: text("sale_item_id").notNull(),
+  productId: text("product_id").notNull(),
+  quantityMicros: integer("quantity_micros").notNull(),
+  refundMinor: integer("refund_minor").notNull(),
+  restock: integer("restock", { mode: "boolean" }).notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  foreignKey({
+    name: "sale_return_items_return_fk",
+    columns: [table.businessId, table.storeId, table.returnId],
+    foreignColumns: [saleReturns.businessId, saleReturns.storeId, saleReturns.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "sale_return_items_sale_item_fk",
+    columns: [table.businessId, table.storeId, table.saleItemId],
+    foreignColumns: [saleItems.businessId, saleItems.storeId, saleItems.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "sale_return_items_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("restrict"),
+  index("sale_return_items_sale_item_idx").on(table.businessId, table.storeId, table.saleItemId)
+]);
+
+export const saleRefunds = sqliteTable("sale_refunds", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  returnId: text("return_id").notNull(),
+  method: text("method", { enum: ["cash", "upi", "card", "bank_transfer", "other"] }).notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  reference: text("reference"),
+  createdAt: createdAt()
+}, (table) => [
+  foreignKey({
+    name: "sale_refunds_return_fk",
+    columns: [table.businessId, table.storeId, table.returnId],
+    foreignColumns: [saleReturns.businessId, saleReturns.storeId, saleReturns.id]
+  }).onDelete("restrict"),
+  index("sale_refunds_return_idx").on(table.businessId, table.storeId, table.returnId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
   products, productBarcodes, inventoryMovements, inventoryBalances,
   storeCounters, sales, saleItems, salePayments,
-  suppliers, goodsReceipts, goodsReceiptItems
+  suppliers, goodsReceipts, goodsReceiptItems,
+  saleReturns, saleReturnItems, saleRefunds
 };

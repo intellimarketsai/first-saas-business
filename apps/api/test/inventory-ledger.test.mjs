@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import {
-  createProduct, InsufficientStockError, InventoryConflictError, recordInventoryMovement
+  createProduct, createProductCategory, findProductByBarcode, InsufficientStockError,
+  InventoryConflictError, listProductCategories, recordInventoryMovement
 } from "../dist/modules/inventory/inventory.service.js";
 import { inventoryMovements } from "../dist/db/schema.js";
 
@@ -24,10 +25,15 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
     const context = await resolveBusinessContext(db, {
       userId, businessId: workspace.business.id, storeId: workspace.store.id
     });
+    const category = await createProductCategory(db, context, { name: "Staples" });
+    assert.equal((await listProductCategories(db, context)).length, 1);
+    const barcode = `890${suffix.slice(0, 10)}`;
     const product = await createProduct(db, context, {
       sku: `SKU-${suffix.slice(0, 8)}`, name: "Rice 1 kg", baseUnit: "each",
-      sellingPriceMinor: 6500, costPriceMinor: 5100, taxRateBps: 500, barcode: `890${suffix.slice(0, 10)}`
+      sellingPriceMinor: 6500, costPriceMinor: 5100, taxRateBps: 500,
+      categoryId: category.id, barcode
     });
+    assert.equal((await findProductByBarcode(db, context, barcode)).id, product.id);
 
     const receipt = await recordInventoryMovement(db, context, {
       productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000,
@@ -58,6 +64,8 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
 
     const count = await db.select().from(inventoryMovements);
     assert.equal(count.length, 2);
+    await assert.rejects(db.run((await import("drizzle-orm")).sql`UPDATE inventory_movements SET note = 'tampered' WHERE id = ${sale.movement.id}`));
+    await assert.rejects(db.run((await import("drizzle-orm")).sql`DELETE FROM inventory_movements WHERE id = ${sale.movement.id}`));
 
     await assert.rejects(createProduct(db, context, {
       sku: product.sku.toLowerCase(), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 100

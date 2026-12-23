@@ -5,12 +5,16 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { useBusinessContext } from "@/components/business-context";
 import { apiRequest } from "@/lib/api";
 
-type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor: number; taxRateBps: number; barcode: string | null; isActive: boolean };
+type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor: number; taxRateBps: number; barcode: string | null; categoryId: string | null; isActive: boolean };
+type Category = { id: string; name: string };
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function ProductsPage() {
   const { businessId } = useBusinessContext();
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryId, setCategoryId] = useState("");
+  const [newCategory, setNewCategory] = useState("");
   const [sku, setSku] = useState(""); const [name, setName] = useState("");
   const [barcode, setBarcode] = useState(""); const [price, setPrice] = useState("");
   const [cost, setCost] = useState(""); const [tax, setTax] = useState("5");
@@ -18,8 +22,11 @@ export default function ProductsPage() {
 
   const refresh = useCallback(async () => {
     if (!businessId) return;
-    const result = await apiRequest<{ products: Product[] }>("/products", { businessId });
-    setProducts(result.products);
+    const [result, categoryResult] = await Promise.all([
+      apiRequest<{ products: Product[] }>("/products", { businessId }),
+      apiRequest<{ categories: Category[] }>("/product-categories", { businessId })
+    ]);
+    setProducts(result.products); setCategories(categoryResult.categories);
   }, [businessId]);
 
   useEffect(() => { refresh().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load products.")); }, [refresh]);
@@ -34,6 +41,7 @@ export default function ProductsPage() {
           sellingPriceMinor: Math.round(Number(price) * 100),
           costPriceMinor: Math.round(Number(cost || "0") * 100),
           taxRateBps: Math.round(Number(tax) * 100),
+          categoryId: categoryId || null,
           barcode: barcode || null
         }
       });
@@ -49,6 +57,8 @@ export default function ProductsPage() {
         <form onSubmit={createProduct}>
           <label className="field"><span>Product name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Basmati Rice 1 kg" /></label>
           <div className="form-row"><label className="field"><span>SKU</span><input required value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} placeholder="RICE-001" /></label><label className="field"><span>Barcode (optional)</span><input value={barcode} onChange={(e) => setBarcode(e.target.value)} /></label></div>
+          <label className="field"><span>Category</span><select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Uncategorized</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+          <div className="category-create"><input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="New category name" /><button type="button" className="secondary-button" disabled={!newCategory.trim() || loading} onClick={async () => { setError(""); try { const result = await apiRequest<{ category: Category }>("/product-categories", { method: "POST", businessId, body: { name: newCategory } }); setCategoryId(result.category.id); setNewCategory(""); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Unable to create category."); } }}>Add category</button></div>
           <div className="form-row"><label className="field"><span>Selling price (₹)</span><input type="number" min="0" step="0.01" required value={price} onChange={(e) => setPrice(e.target.value)} /></label><label className="field"><span>Cost price (₹)</span><input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></label></div>
           <label className="field"><span>Tax rate (%)</span><input type="number" min="0" max="100" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} /></label>
           {error && <div className="inline-error">{error}</div>}

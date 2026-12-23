@@ -6,7 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import {
   createProduct, createProductCategory, findProductByBarcode, InsufficientStockError,
-  InventoryConflictError, listProductCategories, recordInventoryMovement
+  InventoryConflictError, listProductCategories, listProducts, recordInventoryMovement, updateProduct
 } from "../dist/modules/inventory/inventory.service.js";
 import { inventoryMovements } from "../dist/db/schema.js";
 
@@ -35,6 +35,27 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
       categoryId: category.id, barcode
     });
     assert.equal((await findProductByBarcode(db, context, barcode)).id, product.id);
+    assert.equal((await listProducts(db, context))[0].barcode, barcode);
+    const updatedBarcode = `891${suffix.slice(0, 10)}`;
+    const updatedProduct = await updateProduct(db, context, product.id, {
+      sku: product.sku, name: "Rice Premium 1 kg", baseUnit: "each",
+      sellingPriceMinor: 7000, costPriceMinor: 5200, taxRateBps: 500,
+      categoryId: category.id, barcode: updatedBarcode, isActive: true
+    });
+    assert.equal(updatedProduct.sellingPriceMinor, 7000);
+    assert.equal((await findProductByBarcode(db, context, updatedBarcode)).id, product.id);
+    assert.equal((await listProducts(db, context))[0].name, "Rice Premium 1 kg");
+    await updateProduct(db, context, product.id, {
+      sku: product.sku, name: "Rice Premium 1 kg", baseUnit: "each",
+      sellingPriceMinor: 7000, costPriceMinor: 5200, taxRateBps: 500,
+      categoryId: category.id, barcode: updatedBarcode, isActive: false
+    });
+    assert.equal((await listProducts(db, context)).length, 0);
+    await updateProduct(db, context, product.id, {
+      sku: product.sku, name: "Rice Premium 1 kg", baseUnit: "each",
+      sellingPriceMinor: 7000, costPriceMinor: 5200, taxRateBps: 500,
+      categoryId: category.id, barcode: updatedBarcode, isActive: true
+    });
 
     const receipt = await recordInventoryMovement(db, context, {
       productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000,

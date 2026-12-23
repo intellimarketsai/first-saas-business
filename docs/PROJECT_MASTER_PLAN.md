@@ -3,7 +3,7 @@
 **Repository:** intellimarketsai/first-saas-business  
 **Working product description:** AI-Powered Business Operating System (AI-BOS)  
 **Document status:** Living project plan — implementation foundation underway  
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 
 > This document is the working source of truth for what we intend to build, why we are building it, how we will research it, which technologies are under consideration, how the system should be designed, and in what order we will execute the work.
 >
@@ -306,7 +306,7 @@ The stack is a working proposal. Each critical component must pass a proof of co
 | Core API | TypeScript API layer | Authoritative business operations | Preferred; framework TBD |
 | AI/analytics | Python | AI orchestration, analysis and ML workers | Proposed |
 | Python API | FastAPI | Separate Python service if useful | Optional |
-| Primary DB | PostgreSQL | Initial cloud transactional application data | Selected for first implementation; validate with workload tests |
+| Primary DB | Turso/libSQL | Initial operational application data for the first small-customer cohort | Selected; validate transactions, concurrency, backup/restore and limits |
 | ORM | Drizzle ORM + Drizzle Kit | TypeScript schema/migrations | Selected for initial implementation |
 | Python DB layer | SQLAlchemy + Alembic | Python-owned schemas/services only | Optional |
 | Local data | SQLite/local-first DB | Offline POS | Requires prototype |
@@ -346,13 +346,13 @@ Start with one deployable core application and well-separated modules: identity/
 ### 8.1 Primary database requirements
 The primary database must support transactional correctness, constraints/indexes, concurrent cashier operations, safe migrations, backups/restore, tenant isolation, offline synchronisation, monitoring and data portability.
 
-PostgreSQL is selected as the initial cloud transactional database. Benchmark realistic POS writes, concurrent counters, transaction boundaries, migrations, backup/restore and recovery before live retail use. Turso Sync/local SQLite remain candidates for a separate offline data layer, not an assumed replacement for the cloud system of record.
+Turso/libSQL is selected as the initial operational database for the first small-customer cohort. Use Drizzle ORM/Drizzle Kit for schema and migrations. Benchmark realistic POS writes, concurrent counters, transaction boundaries, migrations, backup/restore and recovery before live retail use. Turso Sync/local SQLite offline behaviour remains a separate proof of concept; hosted Turso alone does not establish safe offline multi-counter operation.
 
 ### 8.2 Tenant model — initial decision
-The **business** is the logical tenant. A business may contain multiple physical stores/branches. The initial implementation uses one shared PostgreSQL database with business-scoped rows and tenant-aware foreign keys. A database per business may be reconsidered only if measured isolation, regulatory, backup/restore or scaling requirements justify the operational overhead. A database per physical store is not the default because it complicates shared catalogues, transfers and consolidated reporting.
+The **business** is the logical tenant. A business may contain multiple physical stores/branches. The initial implementation uses one shared Turso/libSQL database with business-scoped rows and tenant-aware foreign keys. A database per business may be reconsidered only if measured isolation, regulatory, backup/restore or scaling requirements justify the operational overhead. A database per physical store is not the default because it complicates shared catalogues, transfers and consolidated reporting.
 
 ### 8.3 Platform/master data
-In the initial shared-database design, the same PostgreSQL database contains the user identity, business registry, store registry, membership, role/permission, subscription metadata and audit foundations. Platform-only administration must remain separated by explicit permissions and service boundaries.
+In the initial shared-database design, the same Turso/libSQL database contains the application user profile, business registry, store registry, membership, role/permission and audit foundations. Supabase Auth remains authoritative for credentials, email verification and sessions. Platform-only administration must remain separated by explicit permissions and service boundaries.
 
 Do not store raw database access tokens in ordinary application tables. Use a secrets manager/KMS where available, encrypt sensitive material, restrict access and rotate credentials.
 
@@ -707,10 +707,10 @@ Phases are ordered by dependency. Assign dates and durations only after scope an
 
 ### Phase 1 — Technical proof of concepts and foundation
 - Confirm core backend ownership.
-- Use PostgreSQL + Drizzle for the initial cloud transactional backend; validate concurrent POS transactions, migrations and backup/restore.
+- Use Turso/libSQL + Drizzle for the initial operational backend; validate concurrent POS transactions, migrations and backup/restore.
 - Keep Turso Sync/local SQLite as a separate offline proof of concept; test conflict handling before choosing an offline topology.
 - Use business-level tenancy with multiple stores per business and server-derived authorization.
-- Validate composite foreign-key constraints and add PostgreSQL RLS after transaction-scoped tenant context is implemented.
+- Validate composite foreign-key constraints and enforce tenant authorization through verified identity, membership and permission checks on every server-side business operation. SQLite does not provide PostgreSQL-style row-level security.
 - Create repository standards and CI.
 - Define initial domain model and security boundaries.
 - Create UX prototype.

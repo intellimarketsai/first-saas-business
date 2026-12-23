@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createTestDatabase } from "./helpers/database.mjs";
 import {
   assertPermission, BusinessAccessDeniedError, createBusinessWorkspace,
-  resolveBusinessContext, syncSupabaseIdentity
+  listAccessibleStores, listBusinessesForUser, resolveBusinessContext, syncSupabaseIdentity
 } from "../dist/modules/business/business.service.js";
 import { users } from "../dist/db/schema.js";
 
@@ -32,6 +32,10 @@ test("business provisioning is atomic and context is scoped to verified Supabase
     assert.equal(created.store.businessId, created.business.id);
     assert.equal(created.membership.userId, ownerId);
     assert.equal(created.membership.status, "active");
+    assert.equal((await listBusinessesForUser(db, ownerId)).length, 1);
+    assert.equal((await listAccessibleStores(db, {
+      userId: ownerId, businessId: created.business.id
+    })).length, 1);
 
     const context = await resolveBusinessContext(db, {
       userId: ownerId, businessId: created.business.id, storeId: created.store.id
@@ -39,7 +43,11 @@ test("business provisioning is atomic and context is scoped to verified Supabase
     assert.equal(context.roleKey, "owner");
     assertPermission(context, "billing.manage");
 
+    assert.equal((await listBusinessesForUser(db, strangerId)).length, 0);
     await assert.rejects(resolveBusinessContext(db, {
+      userId: strangerId, businessId: created.business.id
+    }), (error) => error instanceof BusinessAccessDeniedError);
+    await assert.rejects(listAccessibleStores(db, {
       userId: strangerId, businessId: created.business.id
     }), (error) => error instanceof BusinessAccessDeniedError);
 

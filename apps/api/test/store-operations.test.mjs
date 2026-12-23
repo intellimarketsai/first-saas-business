@@ -65,3 +65,40 @@ test("cash drawer adjustments are idempotent, signed and cannot overdraw the dra
     await close();
   }
 });
+
+test("concurrent cash payouts serialize and never overdraw the store drawer", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, {
+      id: userId, email: `cash-race-${suffix}@example.test`,
+      displayName: "Concurrent Cash Manager", emailVerifiedAt: new Date()
+    });
+    const workspace = await createBusinessWorkspace(db, {
+      ownerUserId: userId, businessName: "Cash Race Mart",
+      storeName: "Main Store", storeCode: `CR-${suffix.slice(0, 6)}`
+    });
+    const context = await resolveBusinessContext(db, {
+      userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    await openStoreDay(db, context, {
+      openingCashMinor: 5000, idempotencyKey: `race-open-${suffix}`
+    });
+    const attempts = await Promise.allSettled(Array.from({ length: 10 }, (_, index) =>
+      recordCashAdjustment(db, context, {
+        eventType: "cash_out", amountMinor: 1000,
+        idempotencyKey: `race-cash-out-${suffix}-${index}`
+      })
+    ));
+    const succeeded = attempts.filter((result) => result.status === "fulfilled");
+    const failed = attempts.filter((result) => result.status === "rejected");
+    assert.equal(succeeded.length, 5);
+    assert.equal(failed.length, 5);
+    for (const result of failed) assert.ok(result.reason instanceof InsufficientCashDrawerBalanceError);
+    assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 0);
+    assert.equal((await db.select().from(cashDrawerEvents)).length, 6);
+  } finally {
+    await close();
+  }
+});

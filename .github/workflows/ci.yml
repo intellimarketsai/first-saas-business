@@ -39,4 +39,6 @@ jobs:
         run: pnpm --filter @ai-bos/api test
 
       - name: Apply Turso/libSQL migrations
+        env:
+          DEBUG: "drizzle-kit:*"
         run: pnpm --filter @ai-bos/api db:migrate

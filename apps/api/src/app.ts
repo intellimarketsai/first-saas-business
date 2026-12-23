@@ -21,7 +21,7 @@ import {
   PurchaseConflictError, PurchaseValidationError, receiveGoods
 } from "./modules/purchasing/purchasing.service.js";
 import {
-  createSaleReturn, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
+  createSaleReturn, createSaleVoid, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
 } from "./modules/sales/sales-return.service.js";
 import {
   closeStoreDay, getCurrentStoreDay, getStoreOperatingSchedule,
@@ -656,6 +656,46 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     }
   });
 
+
+  app.post<{
+    Params: { saleId: string };
+    Body: { idempotencyKey: string; reason?: string | null; refunds: Array<{ method: string; amountMinor: number; reference?: string | null }> };
+  }>("/sales/:saleId/void", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["idempotencyKey", "refunds"],
+        properties: {
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          reason: { type: ["string", "null"], maxLength: 500 },
+          refunds: {
+            type: "array", minItems: 1, maxItems: 5,
+            items: {
+              type: "object", additionalProperties: false, required: ["method", "amountMinor"],
+              properties: {
+                method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
+                amountMinor: { type: "integer", minimum: 1 },
+                reference: { type: ["string", "null"], maxLength: 160 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = databaseFactory();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await createSaleVoid(database.db, context, request.params.saleId, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
 
   app.get("/operations/day/current", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);

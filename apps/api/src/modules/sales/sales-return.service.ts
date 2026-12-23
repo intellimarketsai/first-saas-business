@@ -64,7 +64,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
   const reason = input.reason?.trim() || null;
   if (reason && reason.length > 500) throw new SaleReturnValidationError("Return reason is too long.");
   const fingerprint = createHash("sha256").update(JSON.stringify({
-    businessId: context.businessId, storeId, saleId, items, refunds, reason
+    businessId: context.businessId, storeId, saleId, returnType, items, refunds, reason
   })).digest("hex");
 
   return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
@@ -73,7 +73,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       eq(saleReturns.idempotencyKey, idempotencyKey)
     )).limit(1);
     if (existing) {
-      if (existing.storeId !== storeId || existing.saleId !== saleId || existing.requestFingerprint !== fingerprint) {
+      if (existing.storeId !== storeId || existing.saleId !== saleId || existing.returnType !== returnType || existing.requestFingerprint !== fingerprint) {
         throw new SaleReturnConflictError("The idempotency key was already used for a different return.");
       }
       const existingItems = await tx.select().from(saleReturnItems).where(and(
@@ -217,7 +217,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
         productId: item.productId, movementType: "customer_return",
         quantityDeltaMicros: item.quantityMicros, unitCostMinor: item.unitCostMinor,
         referenceType: returnType === "void" ? "sale_void" : "sale_return", referenceId: returnId,
-        idempotencyKey: `sale_return:${returnId}:${item.saleItemId}`,
+        idempotencyKey: `${returnType === "void" ? "sale_void" : "sale_return"}:${returnId}:${item.saleItemId}`,
         actorUserId: context.userId, occurredAt: now
       });
     }

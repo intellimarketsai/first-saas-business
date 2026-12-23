@@ -6,7 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
-import { inventoryBalances, inventoryMovements, salePayments, sales, stores } from "../dist/db/schema.js";
+import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
   const { db, close } = await createTestDatabase();
@@ -64,6 +64,16 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     });
     await assert.rejects(createSale(db, secondStoreContext, saleInput), SaleConflictError);
     assert.equal(await getSale(db, secondStoreContext, result.sale.id), null);
+    await assert.rejects(db.insert(salePayments).values({
+      id: randomUUID(), businessId: workspace.business.id, storeId: secondStoreId,
+      saleId: result.sale.id, method: "cash", amountMinor: 1
+    }));
+    await assert.rejects(db.insert(saleItems).values({
+      id: randomUUID(), businessId: workspace.business.id, storeId: secondStoreId,
+      saleId: result.sale.id, productId: product.id, productSkuSnapshot: product.sku,
+      productNameSnapshot: product.name, quantityMicros: 1, unitPriceMinor: 1,
+      discountMinor: 0, taxRateBps: 0, taxMinor: 0, lineTotalMinor: 1, unitCostMinor: 0
+    }));
 
     const replay = await createSale(db, context, saleInput);
     assert.equal(replay.replayed, true);

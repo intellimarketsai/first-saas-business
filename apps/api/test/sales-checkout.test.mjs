@@ -6,7 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
-import { inventoryBalances, inventoryMovements, salePayments, sales } from "../dist/db/schema.js";
+import { inventoryBalances, inventoryMovements, salePayments, sales, stores } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
   const { db, close } = await createTestDatabase();
@@ -54,6 +54,16 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     const receipt = await getSale(db, context, result.sale.id);
     assert.equal(receipt.items.length, 1);
     assert.equal(receipt.payments.length, 2);
+
+    const secondStoreId = randomUUID();
+    await db.insert(stores).values({
+      id: secondStoreId, businessId: workspace.business.id, code: `SECOND-${suffix.slice(0, 4)}`, name: "Second Store"
+    });
+    const secondStoreContext = await resolveBusinessContext(db, {
+      userId, businessId: workspace.business.id, storeId: secondStoreId
+    });
+    await assert.rejects(createSale(db, secondStoreContext, saleInput), SaleConflictError);
+    assert.equal(await getSale(db, secondStoreContext, result.sale.id), null);
 
     const replay = await createSale(db, context, saleInput);
     assert.equal(replay.replayed, true);

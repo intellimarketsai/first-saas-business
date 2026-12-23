@@ -23,8 +23,9 @@ import {
   createSaleReturn, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
 } from "./modules/sales/sales-return.service.js";
 import {
-  closeStoreDay, getCurrentStoreDay, InsufficientCashDrawerBalanceError,
-  openStoreDay, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
+  closeStoreDay, getCurrentStoreDay, getStoreOperatingSchedule,
+  InsufficientCashDrawerBalanceError, openStoreDay, setStoreOperatingSchedule,
+  StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
@@ -699,6 +700,64 @@ export function buildApp() {
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await closeStoreDay(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 200).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/operations/schedule", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { schedule: await getStoreOperatingSchedule(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.put<{
+    Body: {
+      days: Array<{
+        dayOfWeek: number; isClosed: boolean; opensAt?: string | null; closesAt?: string | null;
+      }>;
+    };
+  }>("/operations/schedule", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["days"],
+        properties: {
+          days: {
+            type: "array", minItems: 7, maxItems: 7,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["dayOfWeek", "isClosed"],
+              properties: {
+                dayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
+                isClosed: { type: "boolean" },
+                opensAt: { type: ["string", "null"], pattern: "^(?:[01]\\\\d|2[0-3]):[0-5]\\\\d$" },
+                closesAt: { type: ["string", "null"], pattern: "^(?:[01]\\\\d|2[0-3]):[0-5]\\\\d$" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { schedule: await setStoreOperatingSchedule(database.db, context, request.body.days) };
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

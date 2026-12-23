@@ -238,7 +238,7 @@ export async function setStoreOperatingSchedule(db: any, context: RetailBusiness
     if (day.isClosed) return { dayOfWeek: day.dayOfWeek, isClosed: true, opensAt: null, closesAt: null };
     const opensAt = day.opensAt ?? "";
     const closesAt = day.closesAt ?? "";
-    const timePattern = /^(?:[01]\\d|2[0-3]):[0-5]\\d$/;
+    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     if (!timePattern.test(opensAt) || !timePattern.test(closesAt) || opensAt >= closesAt) {
       throw new StoreDayValidationError("Open and close times must be valid local HH:MM values, with closing later than opening.");
     }

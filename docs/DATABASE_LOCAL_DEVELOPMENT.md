@@ -36,7 +36,7 @@ pnpm build
 pnpm test
 ```
 
-The initial migration creates the identity profile, business, store, membership, role/permission and audit foundations, and seeds system roles and permissions.
+Migration files are applied in filename order by the libSQL migration runner. Each file runs in its own SQLite write transaction and is recorded in `__app_migrations`, so a failed migration is not marked as applied. The initial migration creates the identity profile, business, store, membership, role/permission and audit foundations, and seeds system roles and permissions.
 
 ## Important limitations
 

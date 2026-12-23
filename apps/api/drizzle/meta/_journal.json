@@ -71,6 +71,13 @@
       "when": 1798041600000,
       "tag": "0009_finance_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798042500000,
+      "tag": "0010_supplier_payables",
+      "breakpoints": true
     }
   ]
 }

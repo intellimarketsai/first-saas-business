@@ -22,6 +22,10 @@ import {
 import {
   createSaleReturn, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
 } from "./modules/sales/sales-return.service.js";
+import {
+  closeStoreDay, getCurrentStoreDay, InsufficientCashDrawerBalanceError,
+  openStoreDay, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
+} from "./modules/operations/store-day.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -76,10 +80,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -619,6 +623,82 @@ export function buildApp() {
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSaleReturn(database.db, context, request.params.saleId, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/operations/day/current", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { currentDay: await getCurrentStoreDay(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: { openingCashMinor: number; idempotencyKey: string; note?: string | null };
+  }>("/operations/day/open", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["openingCashMinor", "idempotencyKey"],
+        properties: {
+          openingCashMinor: { type: "integer", minimum: 0 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          note: { type: ["string", "null"], maxLength: 500 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await openStoreDay(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: { closingCashCountedMinor: number; idempotencyKey: string; note?: string | null };
+  }>("/operations/day/close", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["closingCashCountedMinor", "idempotencyKey"],
+        properties: {
+          closingCashCountedMinor: { type: "integer", minimum: 0 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          note: { type: ["string", "null"], maxLength: 500 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await closeStoreDay(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 200).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

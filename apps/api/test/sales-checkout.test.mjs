@@ -6,7 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
-import { closeStoreDay, getCurrentStoreDay, openStoreDay, StoreDayNotOpenError } from "../dist/modules/operations/store-day.service.js";
+import { closeStoreDay, getCurrentStoreDay, openStoreDay, StoreDayConflictError, StoreDayNotOpenError } from "../dist/modules/operations/store-day.service.js";
 import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
@@ -25,9 +25,13 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     const context = await resolveBusinessContext(db, {
       userId, businessId: workspace.business.id, storeId: workspace.store.id
     });
-    await openStoreDay(db, context, {
+    const opened = await openStoreDay(db, context, {
       openingCashMinor: 10000, idempotencyKey: `open-${suffix}`
     });
+    assert.equal(opened.session.businessDate.length, 10);
+    assert.equal((await openStoreDay(db, context, {
+      openingCashMinor: 10000, idempotencyKey: `open-${suffix}`
+    })).replayed, true);
     const product = await createProduct(db, context, {
       sku: `RICE-${suffix.slice(0, 8)}`, name: "Rice 1 kg", baseUnit: "each",
       sellingPriceMinor: 6500, costPriceMinor: 5100, taxRateBps: 500
@@ -107,12 +111,19 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.equal(closed.expectedCashMinor, 15000);
     assert.equal(closed.session.varianceMinor, -100);
     assert.equal((await getCurrentStoreDay(db, context)), null);
+    assert.equal((await closeStoreDay(db, context, {
+      closingCashCountedMinor: 14900, idempotencyKey: `close-${suffix}`
+    })).replayed, true);
+    await assert.rejects(openStoreDay(db, context, {
+      openingCashMinor: 0, idempotencyKey: `reopen-${suffix}`
+    }), StoreDayConflictError);
     await assert.rejects(createSale(db, context, {
       idempotencyKey: `after-close-${suffix}`,
       items: [{ productId: product.id, quantityMicros: 1_000_000 }],
       payments: [{ method: "cash", amountMinor: 6825 }]
     }), StoreDayNotOpenError);
     await assert.rejects(db.run(sql`UPDATE sales SET total_minor = 1 WHERE id = ${result.sale.id}`));
+    await assert.rejects(db.run(sql`UPDATE cash_drawer_events SET amount_delta_minor = 1 WHERE session_id = ${closed.session.id}`));
   } finally {
     await close();
   }

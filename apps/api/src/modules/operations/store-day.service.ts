@@ -161,7 +161,7 @@ export async function closeStoreDay(db: any, context: RetailBusinessContext, inp
       eq(storeDaySessions.closeIdempotencyKey, idempotencyKey)
     )).limit(1);
     if (existingByKey) {
-      if (existingByKey.storeId !== storeId || existingByKey.closingCashCountedMinor !== input.closingCashCountedMinor || existingByKey.note !== note) {
+      if (existingByKey.storeId !== storeId || existingByKey.closingCashCountedMinor !== input.closingCashCountedMinor || (note !== null && existingByKey.note !== note)) {
         throw new StoreDayConflictError("The closing idempotency key was already used for a different request.");
       }
       return { session: existingByKey, expectedCashMinor: existingByKey.expectedCashMinor, replayed: true };

@@ -235,3 +235,6 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .barcode-form { display: flex; align-items: end; gap: 10px; padding: 13px; margin: 15px 0 18px; background: #f5f8f5; border: 1px dashed #cbd9d0; border-radius: 9px; }
 .barcode-form .field { flex: 1; min-width: 0; margin: 0; }
 .barcode-form .secondary-button { margin-bottom: 0; }
+
+.category-create { display: flex; gap: 7px; margin: -5px 0 14px; }
+.category-create input { flex: 1; min-width: 0; height: 34px; border: 1px solid #dce4de; border-radius: 7px; padding: 0 9px; font-size: 10px; }

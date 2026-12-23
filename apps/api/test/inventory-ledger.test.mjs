@@ -8,7 +8,7 @@ import {
   createProduct, createProductCategory, findProductByBarcode, InsufficientStockError,
   InventoryConflictError, listProductCategories, listProducts, recordInventoryMovement, updateProduct
 } from "../dist/modules/inventory/inventory.service.js";
-import { inventoryMovements } from "../dist/db/schema.js";
+import { inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 
 test("product catalogue and inventory ledger preserve stock, idempotency and tenant boundaries", async () => {
   const { db, close } = await createTestDatabase();

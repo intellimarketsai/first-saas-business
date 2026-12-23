@@ -22,6 +22,20 @@ export class InsufficientStockError extends Error {
   constructor() { super("The movement would make available stock negative."); this.name = "InsufficientStockError"; }
 }
 
+async function withSqliteWriteRetry<T>(operation: () => Promise<T>, maxAttempts = 8): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return await operation(); }
+    catch (error) {
+      const candidate = error as { code?: string; message?: string };
+      const code = candidate.code ?? "";
+      const message = candidate.message ?? "";
+      const isBusy = /SQLITE_BUSY|SQLITE_LOCKED|\bBUSY\b|\bLOCKED\b/i.test(`${code} ${message}`);
+      if (!isBusy || attempt >= maxAttempts - 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(20 * (2 ** attempt), 500)));
+    }
+  }
+}
+
 const BASE_UNITS = new Set(["each", "g", "kg", "ml", "l", "pack", "box", "metre"]);
 const MOVEMENT_TYPES = new Set([
   "opening", "purchase_receipt", "sale", "customer_return", "supplier_return",
@@ -99,7 +113,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     throw new CatalogueValidationError("This movement type requires a negative quantity delta.");
   }
 
-  return db.transaction(async (tx: any) => {
+  return withSqliteWriteRetry(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(inventoryMovements).where(and(
       eq(inventoryMovements.businessId, context.businessId),
       eq(inventoryMovements.idempotencyKey, idempotencyKey)
@@ -163,7 +177,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       occurredAt: input.occurredAt ?? now
     }).returning();
     return { movement, balance: updatedBalance, replayed: false };
-  });
+  }));
 }
 
 export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {

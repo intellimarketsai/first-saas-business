@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
   auditEvents, inventoryBalances, inventoryMovements, saleItems,
-  saleRefunds, saleReturnItems, saleReturns, sales, storeCounters
+  salePayments, saleRefunds, saleReturnItems, saleReturns, sales, storeCounters
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
@@ -101,6 +101,16 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       const originalItems = await tx.select().from(saleItems).where(and(
         eq(saleItems.businessId, context.businessId), eq(saleItems.storeId, storeId), eq(saleItems.saleId, saleId)
       ));
+      const originalPayments = await tx.select().from(salePayments).where(and(
+        eq(salePayments.businessId, context.businessId), eq(salePayments.storeId, storeId), eq(salePayments.saleId, saleId)
+      ));
+      const originalTender = new Map<string, number>();
+      const refundTender = new Map<string, number>();
+      for (const payment of originalPayments) originalTender.set(payment.method, (originalTender.get(payment.method) ?? 0) + payment.amountMinor);
+      for (const refund of refunds) refundTender.set(refund.method, (refundTender.get(refund.method) ?? 0) + refund.amountMinor);
+      if (originalTender.size !== refundTender.size || [...originalTender].some(([method, amount]) => refundTender.get(method) !== amount)) {
+        throw new SaleReturnValidationError("A sale void must reverse the original payment-method allocations.");
+      }
       if (items.length !== originalItems.length || items.some((item) => {
         const original = originalItems.find((line: { id: string }) => line.id === item.saleItemId);
         return !original || item.quantityMicros !== original.quantityMicros || !item.restock;

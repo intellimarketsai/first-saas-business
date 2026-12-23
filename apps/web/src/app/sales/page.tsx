@@ -93,7 +93,7 @@ export default function SalesPage() {
         body: {
           idempotencyKey: crypto.randomUUID(),
           reason: reason || "Full sale void",
-          refunds: [{ method: refundMethod, amountMinor: selected.sale.totalMinor }]
+          refunds: selected.payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor, reference: payment.reference }))
         }
       });
       setReason("");
@@ -132,7 +132,7 @@ export default function SalesPage() {
           {canVoid && <><div className="divider-line" /><div className="void-section">
             <div className="eyebrow">MANAGER CONTROL</div><h3>Void entire sale</h3>
             <p className="helper-text">This creates an immutable reversal, restocks every original item and records a full-value refund. A sale with any prior return cannot be voided.</p>
-            <label className="field"><span>Full refund method</span><select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+            <p className="helper-text">Refund allocations mirror the original payment methods and amounts.</p>
             <button className="secondary-button full-width" disabled={loading || returns.length > 0} onClick={voidSale}>{loading ? "Processing…" : `Void sale · ${money(selected.sale.totalMinor)} refund`}</button>
             {returns.length > 0 && <p className="helper-text">This sale already has a return or void record and cannot be voided.</p>}
           </div></>}

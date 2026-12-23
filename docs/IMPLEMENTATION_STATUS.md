@@ -33,7 +33,7 @@
 - Atomic POS checkout using catalogue prices, per-line discounts/tax, split payment allocations, store-scoped receipt numbering and idempotent requests.
 - Sale history and receipt detail HTTP routes.
 - Atomic partial sale returns with cumulative return-quantity limits, prorated original line values, refund allocations and optional restocking.
-- Full-sale void workflow with manager-only permission, full-value refund allocation, complete stock reversal, unique void record/number and audit event; sales remain immutable.
+- Full-sale void workflow with manager-only permission, full-value refund allocations matching original tender methods/amounts, complete stock reversal, unique void record/number and audit event; sales remain immutable.
 - Store-scoped write coordination, SQLite immediate transactions and bounded retries across inventory, checkout, returns/voids, goods receipts, store-day cash operations, expenses and supplier payable writes.
 - Concurrency stress tests for stock deductions, POS checkout and cash drawer payouts; each asserts exact stock/cash invariants under simultaneous requests.
 - Immutable sale, sale-line, payment, return, refund, goods-receipt and inventory-movement records.
@@ -53,7 +53,8 @@
 - Business/store membership and permission checks in the implemented business-specific routes.
 - Isolated libSQL test database helper that applies all SQL migrations in order.
 - Supabase email/password signup and login screens, verified-account onboarding and business/store selection.
-- Authenticated Next.js workspace with product catalogue, barcode-first POS, stock availability display, split-tender payment entry, customer directory, team access, inventory, purchasing, sales/returns/voids, store operations and expense screens.
+- Authenticated Next.js workspace with product catalogue, barcode-first POS, current stock availability display, split-tender payment entry, in-page idempotent checkout retries, customer directory, team access, inventory, purchasing, sales/returns/voids, store operations and expense screens.
+- POS remains online-only until terminal-scoped stock allocation and offline sync are implemented; see ADR-0004.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 
 ## Product and inventory design rules

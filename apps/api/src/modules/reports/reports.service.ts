@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import {
   cashDrawerEvents, expenses, saleItems, salePayments, saleRefunds,
   saleReturnItems, saleReturns, sales, storeDaySessions, stores
@@ -51,7 +51,7 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
 
   const from = new Date(session.openedAt);
   const to = session.closedAt ? new Date(session.closedAt) : new Date();
-  const window = (column: any) => and(gte(column, from), lt(column, to));
+  const window = (column: any) => and(gte(column, from), lte(column, to));
   const salesRows = await db.select().from(sales).where(and(
     eq(sales.businessId, context.businessId), eq(sales.storeId, storeId), window(sales.createdAt)
   ));

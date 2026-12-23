@@ -139,7 +139,121 @@ export const auditEvents = sqliteTable("audit_events", {
   index("audit_events_actor_created_idx").on(table.actorUserId, table.createdAt)
 ]);
 
+
+export const productCategories = sqliteTable("product_categories", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  parentCategoryId: text("parent_category_id"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("product_categories_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("product_categories_business_name_unique").on(table.businessId, sql`lower(${table.name})`),
+  foreignKey({
+    name: "product_categories_parent_fk",
+    columns: [table.businessId, table.parentCategoryId],
+    foreignColumns: [productCategories.businessId, productCategories.id]
+  }).onDelete("set null")
+]);
+
+export const products = sqliteTable("products", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  categoryId: text("category_id"),
+  sku: text("sku").notNull(),
+  name: text("name").notNull(),
+  description: text("description"),
+  baseUnit: text("base_unit").notNull(),
+  quantityScale: integer("quantity_scale").notNull().default(1000000),
+  sellingPriceMinor: integer("selling_price_minor").notNull(),
+  costPriceMinor: integer("cost_price_minor").notNull().default(0),
+  taxRateBps: integer("tax_rate_bps").notNull().default(0),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("products_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("products_business_sku_unique").on(table.businessId, sql`lower(${table.sku})`),
+  foreignKey({
+    name: "products_category_fk",
+    columns: [table.businessId, table.categoryId],
+    foreignColumns: [productCategories.businessId, productCategories.id]
+  }).onDelete("set null"),
+  index("products_business_active_idx").on(table.businessId, table.isActive),
+  index("products_business_name_idx").on(table.businessId, table.name)
+]);
+
+export const productBarcodes = sqliteTable("product_barcodes", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  productId: text("product_id").notNull(),
+  barcode: text("barcode").notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("product_barcodes_business_barcode_unique").on(table.businessId, table.barcode),
+  foreignKey({
+    name: "product_barcodes_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("cascade"),
+  index("product_barcodes_product_idx").on(table.businessId, table.productId)
+]);
+
+export const inventoryMovements = sqliteTable("inventory_movements", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  productId: text("product_id").notNull(),
+  movementType: text("movement_type", { enum: ["opening", "purchase_receipt", "sale", "customer_return", "supplier_return", "adjustment", "damage", "transfer_in", "transfer_out"] }).notNull(),
+  quantityDeltaMicros: integer("quantity_delta_micros").notNull(),
+  unitCostMinor: integer("unit_cost_minor").notNull().default(0),
+  referenceType: text("reference_type"),
+  referenceId: text("reference_id"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  actorUserId: text("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+  note: text("note"),
+  occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("inventory_movements_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("inventory_movements_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "inventory_movements_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("restrict"),
+  foreignKey({
+    name: "inventory_movements_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("restrict"),
+  index("inventory_movements_store_product_created_idx").on(table.businessId, table.storeId, table.productId, table.createdAt)
+]);
+
+export const inventoryBalances = sqliteTable("inventory_balances", {
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  productId: text("product_id").notNull(),
+  quantityMicros: integer("quantity_micros").notNull().default(0),
+  updatedAt: updatedAt()
+}, (table) => [
+  primaryKey({ columns: [table.storeId, table.productId] }),
+  foreignKey({
+    name: "inventory_balances_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("cascade"),
+  foreignKey({
+    name: "inventory_balances_product_fk",
+    columns: [table.businessId, table.productId],
+    foreignColumns: [products.businessId, products.id]
+  }).onDelete("cascade"),
+  index("inventory_balances_business_product_idx").on(table.businessId, table.productId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
-  memberships, membershipStoreAccess, auditEvents
+  memberships, membershipStoreAccess, auditEvents, productCategories,
+  products, productBarcodes, inventoryMovements, inventoryBalances
 };

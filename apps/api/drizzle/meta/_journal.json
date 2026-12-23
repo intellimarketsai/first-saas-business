@@ -8,6 +8,13 @@
       "when": 1797897600000,
       "tag": "0000_identity_business_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798038000000,
+      "tag": "0001_product_catalogue_inventory_ledger",
+      "breakpoints": true
     }
   ]
 }

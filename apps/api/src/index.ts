@@ -13,6 +13,21 @@ const port = Number(process.env.PORT ?? 4000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be an integer between 1 and 65535.");
 const host = process.env.HOST ?? "0.0.0.0";
 
+let shuttingDown = false;
+async function shutdown(signal: "SIGINT" | "SIGTERM") {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  app.log.info({ signal }, "Graceful shutdown started.");
+  try {
+    await app.close();
+  } catch (error) {
+    app.log.error(error, "Graceful shutdown failed.");
+    process.exitCode = 1;
+  }
+}
+process.once("SIGINT", () => { void shutdown("SIGINT"); });
+process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
+
 try {
   await app.listen({ port, host });
 } catch (error) {

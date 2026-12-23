@@ -14,6 +14,7 @@ import {
   listInventoryMovements, listProductCategories, listProducts, createProduct,
   recordInventoryMovement
 } from "./modules/inventory/inventory.service.js";
+import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -68,10 +69,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -325,6 +326,63 @@ export function buildApp() {
       const product = await findProductByBarcode(database.db, context, request.params.barcode);
       if (!product) return reply.code(404).send({ error: "Product not found." });
       return { product };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.post<{
+    Body: {
+      idempotencyKey: string;
+      items: Array<{ productId: string; quantityMicros: number; discountMinor?: number }>;
+      payments: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+    };
+  }>("/sales", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["idempotencyKey", "items", "payments"],
+        properties: {
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          items: {
+            type: "array", minItems: 1, maxItems: 100,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["productId", "quantityMicros"],
+              properties: {
+                productId: { type: "string", minLength: 1 },
+                quantityMicros: { type: "integer", minimum: 1 },
+                discountMinor: { type: "integer", minimum: 0 }
+              }
+            }
+          },
+          payments: {
+            type: "array", minItems: 1, maxItems: 5,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["method", "amountMinor"],
+              properties: {
+                method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "store_credit", "other"] },
+                amountMinor: { type: "integer", minimum: 1 },
+                reference: { type: ["string", "null"], maxLength: 160 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await createSale(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

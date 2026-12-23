@@ -61,7 +61,7 @@ Our differentiation must solve a meaningful operational problem and justify swit
 The current proposed direction, subject to proof-of-concept testing:
 
 - **Frontend:** TypeScript, React, Next.js, Tailwind CSS, shadcn/ui
-- **Core API:** TypeScript API layer with authoritative business logic
+- **Core API:** Fastify + TypeScript modular monolith with authoritative business logic
 - **AI and analytics:** Python; FastAPI only where a separate service boundary is useful
 - **Authentication:** Supabase Auth; credentials, email verification and sessions remain in Supabase
 - **Primary operational database:** shared Turso/libSQL database with business-scoped rows for the initial customer cohort
@@ -97,13 +97,62 @@ Provider plans, free-tier quotas, regions and compatibility can change. Verify c
 
 ## Project Status
 
-**Current stage: Migrating the identity/tenant foundation to Supabase Auth + Turso/libSQL; not production-ready.**
+**Current stage: Core foundation and initial retail workflows implemented; not production-ready.**
 
-The `feat/turso-supabase-foundation` branch is the active migration path. It replaces the PostgreSQL-specific foundation with Supabase Auth for identity and Turso/libSQL + Drizzle for operational data. Business provisioning, tenant authorization, retail transactions, offline behavior, backups and production deployment still require implementation and validation.
+The `feat/turso-supabase-foundation` branch is the active development path. It uses Supabase Auth for identity and Turso/libSQL + Drizzle for operational data. The branch now includes business/store provisioning, product catalogue, inventory ledger, POS checkout, partial returns, supplier goods receiving, store-day cash reconciliation, weekly operating schedules and an initial authenticated Next.js workspace.
+
+The web UI and API are still an early implementation. HTTP integration coverage, purchase orders, supplier accounting, voids/exchanges, provider-side payment/refund verification, offline synchronization, hardware validation, backups, monitoring and production deployment remain incomplete. Do not use it for live transactions.
 
 This repository is the source of truth for product definition, technical decisions, project planning and implementation documentation. The product is not represented as production-ready.
 
 See [docs/PROJECT_MASTER_PLAN.md](docs/PROJECT_MASTER_PLAN.md) for the detailed plan, architecture, development sequence, validation checklist and operating process.
+
+
+## Local Development
+
+1. Install dependencies from the repository root:
+
+   ```bash
+   pnpm install
+   ```
+
+2. Copy the environment examples:
+   - `apps/api/.env.example` → `apps/api/.env`
+   - `apps/web/.env.example` → `apps/web/.env.local`
+
+3. Configure a Supabase project:
+   - Enable email/password authentication and email verification.
+   - Set the Supabase project URL and public anon key in the web environment.
+   - Set the same project URL and anon key in the API environment.
+   - Do not place a Supabase service-role key or any server secret in a `NEXT_PUBLIC_*` variable.
+
+4. Configure the API environment:
+   - Set `TURSO_DATABASE_URL` to a local libSQL file URL for development, or a provisioned Turso database URL.
+   - Set `TURSO_AUTH_TOKEN` only when required by the selected database.
+   - Set `WEB_ORIGINS=http://localhost:3000` for the local web origin.
+
+5. Configure the web environment:
+   - `NEXT_PUBLIC_API_BASE_URL=http://localhost:4000`
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+6. Apply migrations from the API workspace, then start the applications:
+
+   ```bash
+   pnpm --filter @ai-bos/api db:migrate
+   pnpm dev
+   ```
+
+The web application runs on port 3000 and the API on port 4000 by default. Configure Supabase's allowed redirect URLs for the local web origin. The first business and store can be created from the onboarding screen after email verification.
+
+## Implementation Notes
+
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md)
+- [Database local development](docs/DATABASE_LOCAL_DEVELOPMENT.md)
+- [POS checkout invariants](docs/POS_CHECKOUT_DESIGN.md)
+- [Sale returns and refunds](docs/SALES_RETURNS_DESIGN.md)
+- [Supplier and goods receiving](docs/PURCHASING_RECEIVING_DESIGN.md)
+- [Store-day and cash drawer operations](docs/STORE_OPERATIONS_DESIGN.md)
 
 ## Guiding Rule
 

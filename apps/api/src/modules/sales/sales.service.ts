@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import {
   auditEvents, inventoryBalances, inventoryMovements, products,
   saleItems, salePayments, sales, storeCounters
@@ -179,4 +179,31 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
 
     return { sale, items: pricedItems.map((item) => ({ ...item, saleId })), payments: normalizedPayments, replayed: false };
   });
+}
+
+export async function listSales(db: any, context: RetailBusinessContext, limit = 50) {
+  assertPermission(context, "sales.read");
+  const storeId = context.storeId;
+  if (!storeId) throw new SaleValidationError("A store-scoped business context is required.");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  return db.select().from(sales).where(and(
+    eq(sales.businessId, context.businessId), eq(sales.storeId, storeId)
+  )).orderBy(desc(sales.createdAt)).limit(safeLimit);
+}
+
+export async function getSale(db: any, context: RetailBusinessContext, saleId: string) {
+  assertPermission(context, "sales.read");
+  const storeId = context.storeId;
+  if (!storeId) throw new SaleValidationError("A store-scoped business context is required.");
+  const [sale] = await db.select().from(sales).where(and(
+    eq(sales.id, saleId), eq(sales.businessId, context.businessId), eq(sales.storeId, storeId)
+  )).limit(1);
+  if (!sale) return null;
+  const items = await db.select().from(saleItems).where(and(
+    eq(saleItems.businessId, context.businessId), eq(saleItems.storeId, storeId), eq(saleItems.saleId, saleId)
+  ));
+  const payments = await db.select().from(salePayments).where(and(
+    eq(salePayments.businessId, context.businessId), eq(salePayments.storeId, storeId), eq(salePayments.saleId, saleId)
+  ));
+  return { sale, items, payments };
 }

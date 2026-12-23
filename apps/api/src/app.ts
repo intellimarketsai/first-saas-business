@@ -14,7 +14,7 @@ import {
   listInventoryMovements, listProductCategories, listProducts, createProduct,
   recordInventoryMovement
 } from "./modules/inventory/inventory.service.js";
-import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
+import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -383,6 +383,39 @@ export function buildApp() {
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await createSale(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get<{ Querystring: { limit?: number } }>("/sales", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { sales: await listSales(database.db, context, request.query.limit) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Params: { saleId: string } }>("/sales/:saleId", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await getSale(database.db, context, request.params.saleId);
+      if (!result) return reply.code(404).send({ error: "Sale not found." });
+      return result;
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

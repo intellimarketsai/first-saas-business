@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
-import { createSale, SaleConflictError } from "../dist/modules/sales/sales.service.js";
+import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
 import { inventoryBalances, inventoryMovements, salePayments, sales } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
@@ -50,6 +50,10 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.match(result.sale.receiptNumber, /^S-\d{8}$/);
     assert.equal(result.items[0].productNameSnapshot, "Rice 1 kg");
     assert.equal(result.payments.length, 2);
+    assert.equal((await listSales(db, context)).length, 1);
+    const receipt = await getSale(db, context, result.sale.id);
+    assert.equal(receipt.items.length, 1);
+    assert.equal(receipt.payments.length, 2);
 
     const replay = await createSale(db, context, saleInput);
     assert.equal(replay.replayed, true);

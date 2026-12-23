@@ -26,7 +26,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
     setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
     setStoreId(window.localStorage.getItem(STORE_KEY));
     setReady(true);
-  }, [businessId]);
+  }, []);
 
   const setSelection = useCallback((nextBusinessId: string | null, nextStoreId: string | null) => {
     if (nextBusinessId !== businessId) setPermissions([]);
@@ -36,7 +36,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
     else window.localStorage.removeItem(BUSINESS_KEY);
     if (nextStoreId) window.localStorage.setItem(STORE_KEY, nextStoreId);
     else window.localStorage.removeItem(STORE_KEY);
-  }, []);
+  }, [businessId]);
 
   const clearSelection = useCallback(() => { setSelection(null, null); setPermissions([]); }, [setSelection]);
 

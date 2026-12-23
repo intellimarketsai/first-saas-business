@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import {
   inventoryBalances, inventoryMovements, productBarcodes, products
 } from "../../db/schema.js";
@@ -161,4 +161,37 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     }).returning();
     return { movement, balance: updatedBalance, replayed: false };
   });
+}
+
+export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {
+  assertPermission(context, "products.read");
+  const term = search.trim().slice(0, 100);
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  return db.select().from(products).where(and(
+    eq(products.businessId, context.businessId),
+    eq(products.isActive, true),
+    term ? or(like(products.name, `%${term}%`), like(products.sku, `%${term}%`)) : undefined
+  )).orderBy(asc(products.name)).limit(safeLimit);
+}
+
+export async function getInventoryBalances(db: any, context: RetailBusinessContext, productId?: string) {
+  assertPermission(context, "inventory.read");
+  const storeId = context.storeId;
+  if (!storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
+  return db.select().from(inventoryBalances).where(and(
+    eq(inventoryBalances.businessId, context.businessId),
+    eq(inventoryBalances.storeId, storeId),
+    productId ? eq(inventoryBalances.productId, productId) : undefined
+  )).orderBy(asc(inventoryBalances.productId));
+}
+
+export async function listInventoryMovements(db: any, context: RetailBusinessContext, limit = 50) {
+  assertPermission(context, "inventory.read");
+  const storeId = context.storeId;
+  if (!storeId) throw new CatalogueValidationError("A store-scoped business context is required.");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  return db.select().from(inventoryMovements).where(and(
+    eq(inventoryMovements.businessId, context.businessId),
+    eq(inventoryMovements.storeId, storeId)
+  )).orderBy(desc(inventoryMovements.createdAt)).limit(safeLimit);
 }

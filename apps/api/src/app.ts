@@ -1,11 +1,18 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { createDatabase } from "./db/client.js";
 import {
+  BusinessAccessDeniedError,
   BusinessProvisioningError,
   createBusinessWorkspace,
+  resolveBusinessContext,
   syncSupabaseIdentity
 } from "./modules/business/business.service.js";
 import { createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
+import {
+  CatalogueValidationError, getInventoryBalances, InsufficientStockError,
+  InventoryConflictError, listInventoryMovements, listProducts,
+  createProduct, recordInventoryMovement
+} from "./modules/inventory/inventory.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
   let auth: ReturnType<typeof createSupabaseAuth>;
@@ -32,6 +39,41 @@ async function authenticatedIdentity(request: FastifyRequest, reply: FastifyRepl
     return null;
   }
   return identity;
+}
+
+
+function headerValue(request: FastifyRequest, name: string): string | undefined {
+  const value = request.headers[name];
+  return typeof value === "string" ? value : undefined;
+}
+
+async function authorizedBusinessContext(
+  database: ReturnType<typeof createDatabase>,
+  identity: VerifiedIdentity,
+  request: FastifyRequest,
+  requireStore = false
+) {
+  const businessId = headerValue(request, "x-business-id");
+  const storeId = headerValue(request, "x-store-id");
+  if (!businessId) throw new CatalogueValidationError("The X-Business-Id header is required.");
+  if (requireStore && !storeId) throw new CatalogueValidationError("The X-Store-Id header is required for this operation.");
+  await syncSupabaseIdentity(database.db, identity);
+  return resolveBusinessContext(database.db, {
+    userId: identity.id, businessId, storeId
+  });
+}
+
+function sendDomainError(reply: FastifyReply, error: unknown) {
+  if (error instanceof BusinessAccessDeniedError) {
+    return reply.code(403).send({ error: error.message });
+  }
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError) {
+    return reply.code(400).send({ error: error.message });
+  }
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError) {
+    return reply.code(409).send({ error: error.message });
+  }
+  return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
 }
 
 export function buildApp() {
@@ -100,6 +142,131 @@ export function buildApp() {
         return reply.code(400).send({ error: error.message });
       }
       return reply.code(503).send({ error: "The business workspace could not be created." });
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get<{ Querystring: { q?: string; limit?: number } }>("/products", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { products: await listProducts(database.db, context, request.query.q ?? "", request.query.limit) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: {
+      sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
+      costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
+      description?: string | null; barcode?: string | null;
+    };
+  }>("/products", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["sku", "name", "baseUnit", "sellingPriceMinor"],
+        properties: {
+          sku: { type: "string", minLength: 1, maxLength: 80 },
+          name: { type: "string", minLength: 1, maxLength: 180 },
+          baseUnit: { type: "string", minLength: 1, maxLength: 20 },
+          sellingPriceMinor: { type: "integer", minimum: 0 },
+          costPriceMinor: { type: "integer", minimum: 0 },
+          taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
+          categoryId: { type: ["string", "null"] },
+          description: { type: ["string", "null"], maxLength: 2000 },
+          barcode: { type: ["string", "null"], maxLength: 64 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const product = await createProduct(database.db, context, request.body);
+      return reply.code(201).send({ product });
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Querystring: { productId?: string } }>("/inventory/balances", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { balances: await getInventoryBalances(database.db, context, request.query.productId) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get("/inventory/movements", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { movements: await listInventoryMovements(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{
+    Body: {
+      productId: string; movementType: string; quantityDeltaMicros: number;
+      unitCostMinor?: number; idempotencyKey: string; note?: string | null;
+      referenceType?: string | null; referenceId?: string | null;
+    };
+  }>("/inventory/movements", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["productId", "movementType", "quantityDeltaMicros", "idempotencyKey"],
+        properties: {
+          productId: { type: "string", minLength: 1 },
+          movementType: { type: "string", enum: ["opening", "purchase_receipt", "sale", "customer_return", "supplier_return", "adjustment", "damage", "transfer_in", "transfer_out"] },
+          quantityDeltaMicros: { type: "integer", not: { const: 0 } },
+          unitCostMinor: { type: "integer", minimum: 0 },
+          idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+          note: { type: ["string", "null"], maxLength: 1000 },
+          referenceType: { type: ["string", "null"], maxLength: 80 },
+          referenceId: { type: ["string", "null"], maxLength: 160 }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await recordInventoryMovement(database.db, context, request.body);
+      return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
     } finally {
       await database?.close();
     }

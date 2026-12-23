@@ -7,7 +7,7 @@ import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity }
 import { createProduct, recordInventoryMovement } from "../dist/modules/inventory/inventory.service.js";
 import { createSale } from "../dist/modules/sales/sales.service.js";
 import {
-  createSaleReturn, createSaleVoid, SaleReturnConflictError
+  createSaleReturn, createSaleVoid, SaleReturnConflictError, SaleReturnValidationError
 } from "../dist/modules/sales/sales-return.service.js";
 import { getCurrentStoreDay, openStoreDay } from "../dist/modules/operations/store-day.service.js";
 import {
@@ -101,6 +101,10 @@ test("sale void reverses all original items and payments as an immutable idempot
     await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000, unitCostMinor: 5100, idempotencyKey: `void-stock-${suffix}` });
     const sale = await createSale(db, context, { idempotencyKey: `void-sale-${suffix}`, items: [{ productId: product.id, quantityMicros: 2_000_000, discountMinor: 1000 }], payments: [{ method: "cash", amountMinor: 12600 }] });
     const input = { idempotencyKey: `void-once-${suffix}`, reason: "Duplicate checkout", refunds: [{ method: "cash", amountMinor: 12600 }] };
+    await assert.rejects(createSaleVoid(db, context, sale.sale.id, {
+      ...input, idempotencyKey: `void-wrong-tender-${suffix}`,
+      refunds: [{ method: "upi", amountMinor: 12600 }]
+    }), SaleReturnValidationError);
     const voided = await createSaleVoid(db, context, sale.sale.id, input);
     assert.equal(voided.return.returnType, "void");
     assert.match(voided.return.returnNumber, /^V-/);

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { createDatabase } from "../dist/db/client.js";
+import { createTestDatabase } from "./helpers/database.mjs";
 import {
   assertPermission, BusinessAccessDeniedError, createBusinessWorkspace,
   resolveBusinessContext, syncSupabaseIdentity
 } from "../dist/modules/business/business.service.js";
+import { users } from "../dist/db/schema.js";
 
 test("business provisioning is atomic and context is scoped to verified Supabase identity", async () => {
-  const { db, close } = createDatabase();
+  const { db, close } = await createTestDatabase();
   const suffix = randomUUID();
   try {
     const ownerId = randomUUID();
@@ -18,7 +19,7 @@ test("business provisioning is atomic and context is scoped to verified Supabase
     });
 
     const strangerId = randomUUID();
-    await db.insert((await import("../dist/db/schema.js")).users).values({
+    await db.insert(users).values({
       id: strangerId, email: `stranger-${suffix}@example.test`,
       displayName: "Unverified Stranger"
     });

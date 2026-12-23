@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createClient } from "@libsql/client";
 import { test } from "node:test";
-
-const url = process.env.TURSO_DATABASE_URL ?? "file:./local.db";
+import { createTestDatabase } from "./helpers/database.mjs";
 
 test("Turso migration seeds roles and blocks cross-business store assignments", async () => {
-  const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
+  const { client, close } = await createTestDatabase();
   const suffix = randomUUID();
   try {
     const roles = await client.execute("SELECT count(*) AS count FROM roles");
@@ -56,6 +54,6 @@ test("Turso migration seeds roles and blocks cross-business store assignments", 
       args: [randomUUID(), `A-${suffix}@example.test`, "Duplicate email"]
     }));
   } finally {
-    await client.close();
+    await close();
   }
 });

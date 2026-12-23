@@ -148,3 +148,77 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
   .dashboard-welcome { align-items: flex-start; }
   .welcome-symbol { display: none; }
 }
+
+/* Retail module screens */
+.module-layout { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.18fr); gap: 15px; align-items: start; }
+.panel { background: #fff; border: 1px solid #e3eae5; border-radius: 12px; padding: 19px; min-width: 0; }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+.panel-heading h2, .panel h2 { font-size: 17px; margin: 6px 0 0; letter-spacing: -.03em; }
+.count-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding: 4px 7px; border-radius: 20px; background: #edf3ef; color: #176b50; font-size: 10px; font-weight: 800; vertical-align: middle; }
+.form-panel form { margin-top: 12px; }
+.form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.secondary-button { min-height: 36px; border: 1px solid #d8e2db; border-radius: 8px; background: #fff; color: #285a44; padding: 0 13px; font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.secondary-button:hover { border-color: #8fb39e; background: #f7faf8; }
+.secondary-button:disabled { opacity: .5; cursor: not-allowed; }
+.full-width { width: 100%; }
+.table-wrap { width: 100%; overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+.data-table th { color: #89968e; font-size: 9px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; padding: 10px 9px; border-bottom: 1px solid #e8eeea; }
+.data-table td { padding: 12px 9px; border-bottom: 1px solid #eef2ef; color: #536159; font-size: 11px; }
+.data-table tr:last-child td { border-bottom: 0; }
+.data-table td strong { display: block; color: #26352d; font-size: 11px; }
+.data-table td small { display: block; color: #95a198; font-size: 9px; margin-top: 3px; }
+.empty-state { padding: 30px 14px; text-align: center; color: #7d8982; }
+.empty-state h3 { color: #35443b; font-size: 14px; margin: 0 0 6px; }
+.empty-state p { color: #829087; font-size: 11px; line-height: 1.6; margin: 0 auto; max-width: 340px; }
+.metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 15px; }
+.metric-card { background: #fff; border: 1px solid #e3eae5; border-radius: 10px; padding: 15px; }
+.metric-card span { display: block; color: #839087; font-size: 10px; }
+.metric-card strong { display: block; color: #1c3328; font-size: 24px; margin-top: 8px; }
+.metric-card strong.metric-text { font-size: 15px; }
+.section-gap { margin-top: 15px; }
+.tag { display: inline-block; padding: 4px 7px; border-radius: 20px; background: #f0f4f1; color: #587066; font-size: 9px; }
+.negative-value { color: #b45140 !important; font-weight: 800; }
+.positive-value { color: #24724e !important; font-weight: 800; }
+.pos-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, .6fr); gap: 15px; align-items: start; }
+.inline-form { display: flex; gap: 10px; align-items: end; }
+.inline-form .field { margin: 0 0 15px; }
+.grow { flex: 1; min-width: 0; }
+.qty-field { width: 100px; flex: 0 0 100px; }
+.add-button { margin-bottom: 15px; }
+.icon-button { border: 0; background: #f5f7f5; border-radius: 6px; width: 25px; height: 25px; color: #a24d3e; font-size: 17px; cursor: pointer; }
+.checkout-panel { position: sticky; top: 18px; }
+.checkout-panel h2 { margin: 7px 0 22px; }
+.checkout-total { display: flex; flex-direction: column; gap: 6px; padding: 16px 0; border-top: 1px solid #e8eeea; border-bottom: 1px solid #e8eeea; }
+.checkout-total span { color: #839087; font-size: 10px; }
+.checkout-total strong { color: #173f32; font-size: 28px; letter-spacing: -.04em; }
+.helper-text { color: #8a968e; font-size: 10px; line-height: 1.6; margin: 13px 0 0; }
+.sales-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 15px; align-items: start; }
+.link-button { border: 0; background: transparent; color: #176b50; font-size: 10px; font-weight: 800; cursor: pointer; }
+.receipt-lines { margin-top: 20px; border-top: 1px solid #e9efeb; }
+.receipt-line { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid #eef2ef; color: #59675f; font-size: 11px; }
+.receipt-line strong { color: #29382f; }
+.receipt-line small { display: block; color: #8b9890; font-size: 9px; margin-top: 4px; }
+.receipt-total { display: flex; justify-content: space-between; padding: 16px 0; color: #65736a; font-size: 12px; }
+.receipt-total strong { color: #173f32; font-size: 19px; }
+.receipt-subhead { margin: 16px 0 6px; }
+.divider-line { height: 1px; background: #e9efeb; margin: 24px 0; }
+.session-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
+.session-summary > div { background: #f5f8f5; padding: 12px; border-radius: 8px; }
+.session-summary span { display: block; color: #89968e; font-size: 9px; }
+.session-summary strong { display: block; color: #234331; font-size: 14px; margin-top: 5px; }
+.schedule-list { display: flex; flex-direction: column; gap: 8px; margin: 18px 0; }
+.schedule-row { display: grid; grid-template-columns: 1fr 74px 92px 92px; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eef2ef; }
+.schedule-row > strong { color: #4d5b53; font-size: 10px; }
+.schedule-row input[type="time"] { min-width: 0; width: 100%; border: 1px solid #dce4de; border-radius: 6px; padding: 6px; color: #34443b; font: inherit; font-size: 10px; }
+.check-field { display: flex; align-items: center; gap: 5px; color: #79867e; font-size: 9px; }
+@media (max-width: 1000px) { .module-layout, .pos-layout, .sales-layout { grid-template-columns: 1fr; } .checkout-panel { position: static; } }
+@media (max-width: 620px) {
+  .panel { padding: 15px; }
+  .form-row { grid-template-columns: 1fr; gap: 0; }
+  .metric-grid { grid-template-columns: 1fr 1fr; }
+  .inline-form { flex-wrap: wrap; }
+  .inline-form .grow { flex-basis: 100%; }
+  .qty-field { flex: 1; }
+  .schedule-row { grid-template-columns: 1fr 68px 76px 76px; gap: 5px; }
+}

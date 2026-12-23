@@ -13,7 +13,8 @@ const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 
 export default function SalesPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canRefund = permissions.includes("pos.refund");
   const [sales, setSales] = useState<Sale[]>([]);
   const [selected, setSelected] = useState<SaleDetail | null>(null);
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
@@ -91,7 +92,7 @@ export default function SalesPage() {
           <div className="receipt-lines">{selected.items.map((item) => <div className="receipt-line" key={item.id}><div><strong>{item.productNameSnapshot}</strong><small>{item.productSkuSnapshot} · {(item.quantityMicros / 1e6).toFixed(3)} qty</small></div><strong>{money(item.lineTotalMinor)}</strong></div>)}</div>
           <div className="receipt-total"><span>Total</span><strong>{money(selected.sale.totalMinor)}</strong></div>
           <div className="eyebrow receipt-subhead">PAYMENT ALLOCATIONS</div>{selected.payments.map((payment, index) => <div className="receipt-line" key={index}><span>{payment.method}{payment.reference ? ` · ${payment.reference}` : ""}</span><strong>{money(payment.amountMinor)}</strong></div>)}
-          <div className="divider-line" /><div className="eyebrow">RETURNS & REFUNDS</div>
+          {canRefund && <><div className="divider-line" /><div className="eyebrow">RETURNS & REFUNDS</div>
           {returns.length > 0 && <div className="return-history">{returns.map((r) => <div className="receipt-line" key={r.id}><span><strong>{r.returnNumber}</strong><small>{r.items.reduce((sum, item) => sum + item.quantityMicros, 0) / 1e6} units returned</small></span><strong>{money(r.refundTotalMinor)}</strong></div>)}</div>}
           <div className="return-form">
             <h3>Process a return</h3>
@@ -105,7 +106,7 @@ export default function SalesPage() {
             <div className="receipt-total"><span>Calculated refund</span><strong>{money(returnPreview.total)}</strong></div>
             <button className="secondary-button full-width" disabled={loading || !returnPreview.lines.length} onClick={submitReturn}>{loading ? "Processing…" : "Record return"}</button>
             <p className="helper-text">Restock only items that passed inspection. Cash refunds require sufficient cash in the open drawer. Provider-side refunds are not initiated by this screen.</p>
-          </div>
+          </div></>}
         </> : <div className="empty-state"><p>Choose a receipt to inspect its line and payment snapshots.</p></div>}
       </section>
     </div>

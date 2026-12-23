@@ -11,7 +11,8 @@ type Movement = { id: string; productId: string; movementType: string; quantityD
 const quantity = (micros: number) => (micros / 1_000_000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export default function InventoryPage() {
-  const { businessId, storeId } = useBusinessContext();
+  const { businessId, storeId, permissions } = useBusinessContext();
+  const canAdjust = permissions.includes("inventory.write");
   const [products, setProducts] = useState<Product[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
@@ -59,7 +60,7 @@ export default function InventoryPage() {
   return <DashboardShell title="Inventory" description="Store-wise stock balances and immutable movement history.">
     {error && <div className="inline-error">{error}</div>}
     <div className="module-layout inventory-layout">
-      <section className="panel form-panel"><div className="eyebrow">STOCK CONTROL</div><h2>Record stock movement</h2><form onSubmit={recordMovement}>
+      {canAdjust && <section className="panel form-panel"><div className="eyebrow">STOCK CONTROL</div><h2>Record stock movement</h2><form onSubmit={recordMovement}>
         <label className="field"><span>Product</span><select required value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
         <label className="field"><span>Movement type</span><select value={movementType} onChange={(e) => setMovementType(e.target.value)}><option value="opening">Opening stock</option><option value="adjustment">Stock adjustment</option><option value="damage">Damage / expiry</option></select></label>
         {movementType === "adjustment" && <label className="field"><span>Adjustment direction</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="increase">Increase stock</option><option value="decrease">Decrease stock</option></select></label>}
@@ -67,7 +68,7 @@ export default function InventoryPage() {
         <label className="field"><span>Unit cost (₹, optional)</span><input type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} /></label>
         <label className="field"><span>Reason / note</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} /></label>
         <button className="primary-button" disabled={saving || !products.length}>{saving ? "Recording…" : "Record movement"}</button>
-      </form></section>
+      </form></section>}
       <div className="inventory-data">
     <div className="metric-grid"><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
     <section className="panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT STOCK</div><h2>Stock balances</h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>

@@ -10,7 +10,8 @@ type Category = { id: string; name: string };
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function ProductsPage() {
-  const { businessId } = useBusinessContext();
+  const { businessId, permissions } = useBusinessContext();
+  const canWrite = permissions.includes("products.write");
   const [products, setProducts] = useState<Product[]>([]);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -63,7 +64,7 @@ export default function ProductsPage() {
 
   return <DashboardShell title="Products" description="Maintain the business catalogue and selling prices.">
     <div className="module-layout">
-      <section className="panel form-panel"><div className="panel-heading"><div><div className="eyebrow">CATALOGUE</div><h2>{editingProductId ? "Edit product" : "Add a product"}</h2></div></div>
+      {canWrite && <section className="panel form-panel"><div className="panel-heading"><div><div className="eyebrow">CATALOGUE</div><h2>{editingProductId ? "Edit product" : "Add a product"}</h2></div></div>
         <form onSubmit={createProduct}>
           <label className="field"><span>Product name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Basmati Rice 1 kg" /></label>
           <div className="form-row"><label className="field"><span>SKU</span><input required value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} placeholder="RICE-001" /></label><label className="field"><span>Barcode (optional)</span><input value={barcode} onChange={(e) => setBarcode(e.target.value)} /></label></div>
@@ -75,9 +76,9 @@ export default function ProductsPage() {
           {error && <div className="inline-error">{error}</div>}
           <div className="form-row"><button className="primary-button" disabled={loading}>{loading ? "Saving…" : editingProductId ? "Save changes" : "Add product"}</button>{editingProductId && <button type="button" className="secondary-button" onClick={() => { setEditingProductId(null); setSku(""); setName(""); setBaseUnit("each"); setBarcode(""); setPrice(""); setCost(""); }}>Cancel</button>}</div>
         </form>
-      </section>
+      </section>}
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">BUSINESS CATALOGUE</div><h2>Products <span className="count-chip">{products.length}</span></h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>
-        {products.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Price</th><th>Tax</th><th></th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.baseUnit}</small></td><td>{product.sku}</td><td>{product.barcode || "—"}</td><td>{money(product.sellingPriceMinor)}</td><td>{(product.taxRateBps / 100).toFixed(2)}%</td><td><button className="link-button" onClick={() => editProduct(product)}>Edit</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>No products yet</h3><p>Add the first catalogue item to begin setting up inventory and checkout.</p></div>}
+        {products.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Price</th><th>Tax</th>{canWrite && <th></th>}</tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.baseUnit}</small></td><td>{product.sku}</td><td>{product.barcode || "—"}</td><td>{money(product.sellingPriceMinor)}</td><td>{(product.taxRateBps / 100).toFixed(2)}%</td>{canWrite && <td><button className="link-button" onClick={() => editProduct(product)}>Edit</button></td>}</tr>)}</tbody></table></div> : <div className="empty-state"><h3>No products yet</h3><p>Add the first catalogue item to begin setting up inventory and checkout.</p></div>}
       </section>
     </div>
   </DashboardShell>;

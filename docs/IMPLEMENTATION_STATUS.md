@@ -35,6 +35,7 @@
 - Atomic partial sale returns with cumulative return-quantity limits, prorated original line values, refund allocations and optional restocking.
 - Full-sale void workflow with manager-only permission, full-value refund allocations matching original tender methods/amounts, complete stock reversal, unique void record/number and audit event; sales remain immutable.
 - Store-scoped write coordination, SQLite immediate transactions and bounded retries across inventory, checkout, returns/voids, goods receipts, store-day cash operations, expenses and supplier payable writes.
+- One shared libSQL client per API instance, foreign-key enforcement on every runtime connection, startup environment validation, graceful shutdown, and separate liveness/readiness endpoints.
 - Concurrency stress tests for stock deductions, POS checkout and cash drawer payouts; each asserts exact stock/cash invariants under simultaneous requests.
 - Immutable sale, sale-line, payment, return, refund, goods-receipt and inventory-movement records.
 - Supplier records and goods-receipt workflows with store-scoped receipt numbering, idempotency and atomic stock increases.

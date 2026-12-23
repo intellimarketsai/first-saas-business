@@ -97,3 +97,57 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
     await close();
   }
 });
+
+
+test("concurrent stock deductions never oversell or lose inventory movements", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, {
+      id: userId, email: `concurrency-${suffix}@example.test`,
+      displayName: "Concurrency Owner", emailVerifiedAt: new Date()
+    });
+    const workspace = await createBusinessWorkspace(db, {
+      ownerUserId: userId, businessName: "Concurrency Test Mart",
+      storeName: "Main Store", storeCode: `C-${suffix.slice(0, 6)}`
+    });
+    const context = await resolveBusinessContext(db, {
+      userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    const product = await createProduct(db, context, {
+      sku: `CON-${suffix.slice(0, 8)}`, name: "Concurrent Stock Item",
+      baseUnit: "each", sellingPriceMinor: 100
+    });
+    await recordInventoryMovement(db, context, {
+      productId: product.id, movementType: "opening",
+      quantityDeltaMicros: 5_000_000, idempotencyKey: `con-open-${suffix}`
+    });
+
+    const attempts = await Promise.allSettled(Array.from({ length: 10 }, (_, index) =>
+      recordInventoryMovement(db, context, {
+        productId: product.id, movementType: "sale",
+        quantityDeltaMicros: -1_000_000,
+        idempotencyKey: `con-sale-${suffix}-${index}`
+      })
+    ));
+    const succeeded = attempts.filter((result) => result.status === "fulfilled");
+    const failed = attempts.filter((result) => result.status === "rejected");
+
+    assert.equal(succeeded.length, 5);
+    assert.equal(failed.length, 5);
+    for (const result of failed) assert.ok(result.reason instanceof InsufficientStockError);
+
+    const [balance] = await db.select().from(inventoryBalances).where(
+      sql`business_id = ${context.businessId} AND store_id = ${context.storeId} AND product_id = ${product.id}`
+    );
+    assert.equal(balance.quantityMicros, 0);
+    const movements = await db.select().from(inventoryMovements).where(
+      sql`business_id = ${context.businessId} AND store_id = ${context.storeId} AND product_id = ${product.id}`
+    );
+    assert.equal(movements.length, 6);
+    assert.equal(movements.reduce((sum, movement) => sum + movement.quantityDeltaMicros, 0), 0);
+  } finally {
+    await close();
+  }
+});

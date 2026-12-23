@@ -9,9 +9,10 @@ import {
 } from "./modules/business/business.service.js";
 import { createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
 import {
-  CatalogueValidationError, getInventoryBalances, InsufficientStockError,
-  InventoryConflictError, listInventoryMovements, listProducts,
-  createProduct, recordInventoryMovement
+  CatalogueValidationError, createProductCategory, findProductByBarcode,
+  getInventoryBalances, InsufficientStockError, InventoryConflictError,
+  listInventoryMovements, listProductCategories, listProducts, createProduct,
+  recordInventoryMovement
 } from "./modules/inventory/inventory.service.js";
 
 async function authenticatedIdentity(request: FastifyRequest, reply: FastifyReply): Promise<VerifiedIdentity | null> {
@@ -265,6 +266,65 @@ export function buildApp() {
       const context = await authorizedBusinessContext(database, identity, request, true);
       const result = await recordInventoryMovement(database.db, context, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+
+  app.get("/product-categories", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { categories: await listProductCategories(database.db, context) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.post<{ Body: { name: string; parentCategoryId?: string | null } }>("/product-categories", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["name"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          parentCategoryId: { type: ["string", "null"] }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const category = await createProductCategory(database.db, context, request.body);
+      return reply.code(201).send({ category });
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
+  app.get<{ Params: { barcode: string } }>("/products/by-barcode/:barcode", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const product = await findProductByBarcode(database.db, context, request.params.barcode);
+      if (!product) return reply.code(404).send({ error: "Product not found." });
+      return { product };
     } catch (error) {
       return sendDomainError(reply, error);
     } finally {

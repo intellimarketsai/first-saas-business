@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import {
-  inventoryBalances, inventoryMovements, productBarcodes, products
+  inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 
@@ -194,4 +194,47 @@ export async function listInventoryMovements(db: any, context: RetailBusinessCon
     eq(inventoryMovements.businessId, context.businessId),
     eq(inventoryMovements.storeId, storeId)
   )).orderBy(desc(inventoryMovements.createdAt)).limit(safeLimit);
+}
+
+export async function createProductCategory(db: any, context: RetailBusinessContext, input: {
+  name: string; parentCategoryId?: string | null;
+}) {
+  assertPermission(context, "products.write");
+  const name = input.name.trim();
+  if (!name || name.length > 100) throw new CatalogueValidationError("Category name must be between 1 and 100 characters.");
+  if (input.parentCategoryId) {
+    const [parent] = await db.select({ id: productCategories.id }).from(productCategories).where(and(
+      eq(productCategories.id, input.parentCategoryId),
+      eq(productCategories.businessId, context.businessId)
+    )).limit(1);
+    if (!parent) throw new CatalogueValidationError("Parent category does not exist in this business.");
+  }
+  const [category] = await db.insert(productCategories).values({
+    id: randomUUID(), businessId: context.businessId, name,
+    parentCategoryId: input.parentCategoryId ?? null
+  }).returning();
+  return category;
+}
+
+export async function listProductCategories(db: any, context: RetailBusinessContext) {
+  assertPermission(context, "products.read");
+  return db.select().from(productCategories)
+    .where(eq(productCategories.businessId, context.businessId))
+    .orderBy(asc(productCategories.name));
+}
+
+export async function findProductByBarcode(db: any, context: RetailBusinessContext, barcode: string) {
+  assertPermission(context, "products.read");
+  const value = barcode.trim();
+  if (!value || value.length > 64) throw new CatalogueValidationError("A valid barcode is required.");
+  const [product] = await db.select({ product: products }).from(productBarcodes)
+    .innerJoin(products, and(
+      eq(productBarcodes.businessId, products.businessId),
+      eq(productBarcodes.productId, products.id)
+    )).where(and(
+      eq(productBarcodes.businessId, context.businessId),
+      eq(productBarcodes.barcode, value),
+      eq(products.isActive, true)
+    )).limit(1);
+  return product?.product ?? null;
 }

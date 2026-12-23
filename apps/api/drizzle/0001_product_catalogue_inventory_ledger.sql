@@ -81,3 +81,15 @@ CREATE TABLE inventory_balances (
     REFERENCES products (business_id, id) ON DELETE CASCADE
 );
 CREATE INDEX inventory_balances_business_product_idx ON inventory_balances (business_id, product_id);
+
+CREATE TRIGGER inventory_movements_no_update
+BEFORE UPDATE ON inventory_movements
+BEGIN
+  SELECT RAISE(ABORT, 'inventory movements are immutable; record a reversal movement');
+END;
+
+CREATE TRIGGER inventory_movements_no_delete
+BEFORE DELETE ON inventory_movements
+BEGIN
+  SELECT RAISE(ABORT, 'inventory movements are immutable; record a reversal movement');
+END;

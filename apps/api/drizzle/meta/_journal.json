@@ -57,6 +57,13 @@
       "when": 1798039800000,
       "tag": "0007_expense_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798040100000,
+      "tag": "0008_customers_crm",
+      "breakpoints": true
     }
   ]
 }

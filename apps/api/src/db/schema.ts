@@ -268,6 +268,7 @@ export const sales = sqliteTable("sales", {
   businessId: text("business_id").notNull(),
   storeId: text("store_id").notNull(),
   receiptNumber: text("receipt_number").notNull(),
+  customerId: text("customer_id"),
   cashierUserId: text("cashier_user_id").references(() => users.id, { onDelete: "set null" }),
   subtotalMinor: integer("subtotal_minor").notNull(),
   discountMinor: integer("discount_minor").notNull(),
@@ -286,7 +287,8 @@ export const sales = sqliteTable("sales", {
     columns: [table.businessId, table.storeId],
     foreignColumns: [stores.businessId, stores.id]
   }).onDelete("restrict"),
-  index("sales_store_created_idx").on(table.businessId, table.storeId, table.createdAt)
+  index("sales_store_created_idx").on(table.businessId, table.storeId, table.createdAt),
+  index("sales_customer_idx").on(table.businessId, table.customerId)
 ]);
 
 export const saleItems = sqliteTable("sale_items", {
@@ -594,6 +596,31 @@ export const expenses = sqliteTable("expenses", {
   index("expenses_store_created_idx").on(table.businessId, table.storeId, table.createdAt)
 ]);
 
+
+export const customers = sqliteTable("customers", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  notes: text("notes"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("customers_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("customers_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "customers_business_fk",
+    columns: [table.businessId],
+    foreignColumns: [businesses.id]
+  }).onDelete("restrict"),
+  index("customers_business_phone_idx").on(table.businessId, table.phone),
+  index("customers_business_name_idx").on(table.businessId, table.name)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -602,5 +629,5 @@ export const schema = {
   suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,
   storeDaySessions, cashDrawerEvents,
-  storeOperatingSchedules, expenses
+  storeOperatingSchedules, expenses, customers
 };

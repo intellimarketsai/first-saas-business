@@ -1,5 +1,3 @@
-CREATE UNIQUE INDEX sale_items_business_store_id_unique ON sale_items (business_id, store_id, id);
-
 CREATE TABLE sale_returns (
   id TEXT PRIMARY KEY NOT NULL,
   business_id TEXT NOT NULL,

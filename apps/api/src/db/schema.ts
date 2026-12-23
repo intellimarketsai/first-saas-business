@@ -565,6 +565,35 @@ export const storeOperatingSchedules = sqliteTable("store_operating_schedules", 
   }).onDelete("cascade")
 ]);
 
+
+export const expenses = sqliteTable("expenses", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  expenseNumber: text("expense_number").notNull(),
+  category: text("category").notNull(),
+  description: text("description").notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  paymentMethod: text("payment_method", { enum: ["cash", "upi", "card", "bank_transfer", "other"] }).notNull(),
+  reference: text("reference"),
+  recordedByUserId: text("recorded_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  incurredAt: integer("incurred_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("expenses_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("expenses_business_store_id_unique").on(table.businessId, table.storeId, table.id),
+  uniqueIndex("expenses_number_unique").on(table.businessId, table.storeId, table.expenseNumber),
+  uniqueIndex("expenses_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  foreignKey({
+    name: "expenses_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("restrict"),
+  index("expenses_store_created_idx").on(table.businessId, table.storeId, table.createdAt)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -573,5 +602,5 @@ export const schema = {
   suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,
   storeDaySessions, cashDrawerEvents,
-  storeOperatingSchedules
+  storeOperatingSchedules, expenses
 };

@@ -40,6 +40,7 @@
 - Cash drawer event ledger with opening float, cash sale and cash refund events; checkout requires an open store day, and cash refunds cannot exceed recorded drawer cash.
 - Closing cash reconciliation with expected balance, counted balance and variance.
 - Store-day status/current, open and close HTTP routes.
+- Weekly store operating schedule configuration and read/update APIs using local HH:MM times.
 - Business/store membership and permission checks in the implemented business-specific routes.
 - Isolated libSQL test database helper that applies all SQL migrations in order.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
@@ -60,7 +61,7 @@
 - No shared authorization middleware applied to every business-specific route; current routes perform explicit server-side context resolution.
 - No purchase orders, supplier invoices/payments, supplier payable ledger or reconciliation.
 - No sale voids, exchanges, refund-provider integration, original-tender reconciliation or refund approval workflow.
-- No configurable weekly operating schedule, automatic opening/closing, staff shift sessions or cash-in/cash-out/cash-drop management endpoints.
+- No automatic scheduled opening/closing, staff shift sessions or cash-in/cash-out/cash-drop management endpoints.
 - Payment rows record tender/refund allocations and references only; they do not prove provider settlement.
 - GST component splitting, statutory invoice compliance and tax treatment still require qualified domain validation.
 - No inventory concurrency stress test, offline synchronization or multi-counter conflict/reconciliation.
@@ -72,7 +73,7 @@
 2. Add inventory and checkout concurrency stress tests plus safe retry handling for transient libSQL write contention.
 3. Implement sale voids and exchanges as immutable reversal workflows.
 4. Add purchase orders, supplier invoices/payments and reconciliation around the existing goods-receipt foundation.
-5. Add configurable weekly operating schedules, staff shifts and controlled cash-in/cash-out/cash-drop workflows.
+5. Add scheduled opening/closing reminders, staff shifts and controlled cash-in/cash-out/cash-drop workflows.
 6. Generate operational reports; revisit TiDB only after measuring query/data needs.
 7. Complete security, backup/restore, monitoring and deployment validation before any live customer transactions.
 

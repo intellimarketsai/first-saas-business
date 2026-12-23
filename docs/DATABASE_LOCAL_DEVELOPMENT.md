@@ -36,7 +36,9 @@ pnpm build
 pnpm test
 ```
 
-The API and migration runner load `apps/api/.env` automatically. API startup validates the required Turso and Supabase settings; a remote Turso URL also requires `TURSO_AUTH_TOKEN`. The API exposes `/health` for liveness and `/ready` for database readiness.\n\nEvery runtime database connection explicitly enables SQLite foreign-key enforcement. Migration files are applied in filename order by the libSQL migration runner. Each file runs in its own SQLite write transaction and is recorded in `__app_migrations`, so a failed migration is not marked as applied. The initial migration creates the identity profile, business, store, membership, role/permission and audit foundations, and seeds system roles and permissions.
+The API and migration runner load `apps/api/.env` automatically. API startup validates the required Turso and Supabase settings; a remote Turso URL also requires `TURSO_AUTH_TOKEN`. The API exposes `/health` for liveness and `/ready` for database readiness.
+
+Every runtime database connection explicitly enables SQLite foreign-key enforcement. Migration files are applied in filename order by the libSQL migration runner. Each file runs in its own SQLite write transaction and is recorded in `__app_migrations`, so a failed migration is not marked as applied. The initial migration creates the identity profile, business, store, membership, role/permission and audit foundations, and seeds system roles and permissions.
 
 ## Important limitations
 

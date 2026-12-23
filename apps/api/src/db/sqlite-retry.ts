@@ -14,3 +14,20 @@ export async function withSqliteWriteRetry<T>(operation: () => Promise<T>, maxAt
     }
   }
 }
+
+const storeWriteQueues = new Map<string, Promise<void>>();
+
+export async function withStoreWriteLock<T>(storeId: string, operation: () => Promise<T>): Promise<T> {
+  const previous = storeWriteQueues.get(storeId) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  const queued = previous.then(() => current);
+  storeWriteQueues.set(storeId, queued);
+  await previous;
+  try {
+    return await operation();
+  } finally {
+    release();
+    if (storeWriteQueues.get(storeId) === queued) storeWriteQueues.delete(storeId);
+  }
+}

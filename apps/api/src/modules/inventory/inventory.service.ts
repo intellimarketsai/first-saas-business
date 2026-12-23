@@ -4,7 +4,7 @@ import {
   auditEvents, inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
-import { withSqliteWriteRetry } from "../../db/sqlite-retry.js";
+import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 
 export type RetailBusinessContext = {
   businessId: string;
@@ -100,7 +100,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     throw new CatalogueValidationError("This movement type requires a negative quantity delta.");
   }
 
-  return withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
+  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(inventoryMovements).where(and(
       eq(inventoryMovements.businessId, context.businessId),
       eq(inventoryMovements.idempotencyKey, idempotencyKey)
@@ -164,7 +164,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       occurredAt: input.occurredAt ?? now
     }).returning();
     return { movement, balance: updatedBalance, replayed: false };
-  }, { behavior: "immediate" }));
+  }, { behavior: "immediate" })));
 }
 
 export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {

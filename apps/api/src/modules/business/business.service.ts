@@ -150,7 +150,7 @@ export function assertPermission(context: { permissions: string[] }, permission:
 export async function listBusinessesForUser(db: any, userId: string) {
   return db.select({
     id: businesses.id, name: businesses.name, slug: businesses.slug,
-    status: businesses.status, currencyCode: businesses.currencyCode,
+    isActive: businesses.isActive, currencyCode: businesses.currencyCode,
     timeZone: businesses.timeZone, roleKey: roles.key
   }).from(memberships)
     .innerJoin(businesses, eq(memberships.businessId, businesses.id))
@@ -158,7 +158,7 @@ export async function listBusinessesForUser(db: any, userId: string) {
     .where(and(
       eq(memberships.userId, userId),
       eq(memberships.status, "active"),
-      eq(businesses.status, "active")
+      eq(businesses.isActive, true)
     )).orderBy(asc(businesses.name));
 }
 

@@ -35,11 +35,12 @@ export default function PosPage() {
       apiRequest<{ customers: Customer[] }>("/customers", { businessId }),
       apiRequest<{ balances: InventoryBalance[] }>("/inventory/balances", { businessId, storeId })
     ]);
-    setProducts(result.products.filter((product) => product.isActive));
+    const activeProducts = result.products.filter((product) => product.isActive);
+    setProducts(activeProducts);
     setCustomers(customerResult.customers);
     setBalances(inventoryResult.balances);
-    if (!selectedProduct && result.products[0]) setSelectedProduct(result.products[0].id);
-  }, [businessId, storeId, selectedProduct]);
+    setSelectedProduct((current) => current || activeProducts[0]?.id || "");
+  }, [businessId, storeId]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load products.")); }, [refresh]);
 
   const stockByProduct = useMemo(() => new Map(balances.map((balance) => [balance.productId, balance.quantityMicros])), [balances]);

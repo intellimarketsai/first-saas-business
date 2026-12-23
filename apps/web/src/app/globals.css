@@ -242,3 +242,5 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .subsection-title { font-size: 13px; color: #34443b; margin: 8px 0 12px; }
 .drawer-events { margin-top: 20px; border-top: 1px solid #e8eeea; padding-top: 14px; }
 .drawer-events .receipt-line { padding: 9px 0; text-transform: capitalize; }
+
+.expense-total { margin: 0 0 14px; background: #f4f8f5; border-color: #e1ebe4; }

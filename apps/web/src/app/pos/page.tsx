@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/api";
 type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; taxRateBps: number; isActive: boolean };
 type Customer = { id: string; name: string; phone: string | null };
 type CartLine = { product: Product; quantityMicros: number };
+type PaymentLine = { method: string; amountMinor: number };
 const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
@@ -20,7 +21,7 @@ export default function PosPage() {
   const [selectedProduct, setSelectedProduct] = useState("");
   const [qty, setQty] = useState("1");
   const [barcode, setBarcode] = useState("");
-  const [method, setMethod] = useState("cash");
+  const [payments, setPayments] = useState<PaymentLine[]>([{ method: "cash", amountMinor: 0 }]);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const [loading, setLoading] = useState(false);
@@ -77,11 +78,11 @@ export default function PosPage() {
         body: {
           idempotencyKey: crypto.randomUUID(), customerId: customerId || null,
           items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros })),
-          payments: [{ method, amountMinor: total }]
+          payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor }))
         }
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
-      setCart([]); setCustomerId("");
+      setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0 }]);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout failed."); }
     finally { setLoading(false); }
   }
@@ -93,10 +94,18 @@ export default function PosPage() {
         <form onSubmit={addLine} className="inline-form"><label className="field grow"><span>Product</span><select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku} · {p.baseUnit}</option>)}</select></label><label className="field qty-field"><span>Qty</span><input type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></label><button className="secondary-button add-button">Add</button></form>
         {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)} {line.product.baseUnit}</td><td>{money(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) + roundHalfUp(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) * line.product.taxRateBps, 10000))}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
       </section>
-      <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><label className="field"><span>Customer (optional)</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label><div className="checkout-total"><span>Total due</span><strong>{money(total)}</strong></div><label className="field"><span>Payment method</span><select value={method} onChange={(e) => setMethod(e.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+      <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><label className="field"><span>Customer (optional)</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label><div className="checkout-total"><span>Total due</span><strong>{money(total)}</strong></div><div className="field"><span>Payment allocations</span>
+          {payments.map((payment, index) => <div className="inline-form" key={index}>
+            <label className="field grow"><span>Method {index + 1}</span><select value={payment.method} onChange={(e) => setPayments((current) => current.map((row, i) => i === index ? { ...row, method: e.target.value } : row))}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+            <label className="field qty-field"><span>Amount (₹)</span><input type="number" min="0" step="0.01" value={(payment.amountMinor / 100).toFixed(2)} onChange={(e) => setPayments((current) => current.map((row, i) => i === index ? { ...row, amountMinor: Math.round(Number(e.target.value) * 100) } : row))} /></label>
+            {payments.length > 1 && <button type="button" className="icon-button" aria-label="Remove payment" onClick={() => setPayments((current) => current.filter((_, i) => i !== index))}>×</button>}
+          </div>)}
+          <button type="button" className="secondary-button" disabled={payments.length >= 5} onClick={() => setPayments((current) => [...current, { method: "upi", amountMinor: 0 }])}>Add payment method</button>
+        </div>
+        <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt}</div>}
-        <button className="primary-button" disabled={!cart.length || total <= 0 || loading} onClick={checkout}>{loading ? "Processing…" : "Complete sale"}</button>
-        <p className="helper-text">An open store-day session is required before checkout. Final prices and tax are recalculated by the API.</p>
+        <button className="primary-button" disabled={!cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : "Complete sale"}</button>
+        <p className="helper-text">An open store-day session is required before checkout. Final prices and tax are recalculated by the API. Split payments must add up exactly to the sale total.</p>
       </aside>
     </div>
   </DashboardShell>;

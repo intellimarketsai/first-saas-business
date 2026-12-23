@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { sql } from "drizzle-orm";
+import { createTestDatabase } from "./helpers/database.mjs";
+import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
+import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
+import { createSale, SaleConflictError } from "../dist/modules/sales/sales.service.js";
+import { inventoryBalances, inventoryMovements, salePayments, sales } from "../dist/db/schema.js";
+
+test("checkout prices from the catalogue and atomically records payment and stock", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, {
+      id: userId, email: `cashier-${suffix}@example.test`,
+      displayName: "POS Cashier", emailVerifiedAt: new Date()
+    });
+    const workspace = await createBusinessWorkspace(db, {
+      ownerUserId: userId, businessName: "Checkout Test Mart",
+      storeName: "Main Store", storeCode: `S-${suffix.slice(0, 6)}`
+    });
+    const context = await resolveBusinessContext(db, {
+      userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    const product = await createProduct(db, context, {
+      sku: `RICE-${suffix.slice(0, 8)}`, name: "Rice 1 kg", baseUnit: "each",
+      sellingPriceMinor: 6500, costPriceMinor: 5100, taxRateBps: 500
+    });
+    await recordInventoryMovement(db, context, {
+      productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000,
+      unitCostMinor: 5100, idempotencyKey: `opening-${suffix}`
+    });
+
+    const saleInput = {
+      idempotencyKey: `checkout-${suffix}`,
+      items: [{ productId: product.id, quantityMicros: 2_000_000, discountMinor: 1000 }],
+      payments: [
+        { method: "cash", amountMinor: 5000 },
+        { method: "upi", amountMinor: 7600, reference: "UPI-TEST-001" }
+      ]
+    };
+    const result = await createSale(db, context, saleInput);
+    assert.equal(result.replayed, false);
+    assert.equal(result.sale.subtotalMinor, 13000);
+    assert.equal(result.sale.discountMinor, 1000);
+    assert.equal(result.sale.taxMinor, 600);
+    assert.equal(result.sale.totalMinor, 12600);
+    assert.match(result.sale.receiptNumber, /^S-\d{8}$/);
+    assert.equal(result.items[0].productNameSnapshot, "Rice 1 kg");
+    assert.equal(result.payments.length, 2);
+
+    const replay = await createSale(db, context, saleInput);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.sale.id, result.sale.id);
+    assert.equal(replay.sale.receiptNumber, result.sale.receiptNumber);
+
+    await assert.rejects(createSale(db, context, {
+      ...saleInput,
+      items: [{ productId: product.id, quantityMicros: 1_000_000, discountMinor: 0 }]
+    }), SaleConflictError);
+
+    await assert.rejects(createSale(db, context, {
+      idempotencyKey: `oversell-${suffix}`,
+      items: [{ productId: product.id, quantityMicros: 4_000_000 }],
+      payments: [{ method: "cash", amountMinor: 27300 }]
+    }), InsufficientStockError);
+
+    const [balance] = await db.select().from(inventoryBalances).where(sql`product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 3_000_000);
+    assert.equal((await db.select().from(sales)).length, 1);
+    assert.equal((await db.select().from(inventoryMovements)).length, 2);
+    assert.equal((await db.select().from(salePayments)).length, 2);
+    await assert.rejects(db.run(sql`UPDATE sales SET total_minor = 1 WHERE id = ${result.sale.id}`));
+  } finally {
+    await close();
+  }
+});

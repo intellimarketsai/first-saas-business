@@ -164,7 +164,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       occurredAt: input.occurredAt ?? now
     }).returning();
     return { movement, balance: updatedBalance, replayed: false };
-  }), { behavior: "immediate" }));
+  }, { behavior: "immediate" }));
 }
 
 export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {

@@ -263,3 +263,7 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .breakdown-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #eef2ef; color: #68756d; font-size: 11px; text-transform: capitalize; }
 .breakdown-row strong { color: #29382f; }
 @media (max-width: 620px) { .report-controls { width: 100%; } .report-controls label { flex: 1; } .report-metrics { grid-template-columns: 1fr 1fr; } .report-breakdowns { grid-template-columns: 1fr; } }
+
+.inventory-layout { grid-template-columns: minmax(260px, .65fr) minmax(0, 1.35fr); }
+.inventory-data { min-width: 0; }
+@media (max-width: 1000px) { .inventory-layout { grid-template-columns: 1fr; } }

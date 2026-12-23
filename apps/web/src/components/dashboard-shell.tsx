@@ -15,6 +15,7 @@ const navigation = [
   { href: "/dashboard", label: "Overview", icon: "◫" },
   { href: "/pos", label: "Point of sale", icon: "▣" },
   { href: "/products", label: "Products", icon: "▤" },
+  { href: "/customers", label: "Customers", icon: "♙" },
   { href: "/inventory", label: "Inventory", icon: "▥" },
   { href: "/purchasing", label: "Purchasing", icon: "↙" },
   { href: "/sales", label: "Sales & returns", icon: "↗" },

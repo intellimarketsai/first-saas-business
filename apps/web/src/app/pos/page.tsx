@@ -44,6 +44,9 @@ export default function PosPage() {
   }, 0), [cart]);
   const paymentTotal = useMemo(() => payments.reduce((sum, payment) => sum + payment.amountMinor, 0), [payments]);
   const paymentDifference = total - paymentTotal;
+  useEffect(() => {
+    if (payments.length === 1) setPayments((current) => current.length === 1 ? [{ ...current[0], amountMinor: total }] : current);
+  }, [total, payments.length]);
 
   async function scanBarcode(event: FormEvent) {
     event.preventDefault(); setError("");

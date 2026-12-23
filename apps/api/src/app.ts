@@ -13,7 +13,7 @@ import {
   CatalogueValidationError, createProductCategory, findProductByBarcode,
   getInventoryBalances, InsufficientStockError, InventoryConflictError,
   listInventoryMovements, listProductCategories, listProducts, createProduct,
-  recordInventoryMovement
+  recordInventoryMovement, updateProduct
 } from "./modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 import {

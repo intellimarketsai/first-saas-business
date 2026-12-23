@@ -213,8 +213,7 @@ export async function updateProduct(db: any, context: RetailBusinessContext, pro
     if (!existing) throw new CatalogueValidationError("Product not found in this business.");
     if (input.categoryId) {
       const [category] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
-        eq(productCategories.id, input.categoryId), eq(productCategories.businessId, context.businessId),
-        eq(productCategories.isActive, true)
+        eq(productCategories.id, input.categoryId), eq(productCategories.businessId, context.businessId)
       )).limit(1);
       if (!category) throw new CatalogueValidationError("Product category not found in this business.");
     }

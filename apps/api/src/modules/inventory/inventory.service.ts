@@ -113,7 +113,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     throw new CatalogueValidationError("This movement type requires a negative quantity delta.");
   }
 
-  return withSqliteWriteRetry(() => db.transaction(async (tx: any) => {
+  return withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(inventoryMovements).where(and(
       eq(inventoryMovements.businessId, context.businessId),
       eq(inventoryMovements.idempotencyKey, idempotencyKey)

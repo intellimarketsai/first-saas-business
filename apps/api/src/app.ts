@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { createDatabase } from "./db/client.js";
@@ -124,6 +125,19 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     service: "ai-bos-api",
     version: "0.1.0"
   }));
+
+  app.get("/ready", async (_request, reply) => {
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = databaseFactory();
+      await database.db.run(sql`SELECT 1`);
+      return { status: "ready", database: "reachable" };
+    } catch {
+      return reply.code(503).send({ status: "not_ready", database: "unavailable" });
+    } finally {
+      await database?.close();
+    }
+  });
 
   app.get("/auth/me", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);

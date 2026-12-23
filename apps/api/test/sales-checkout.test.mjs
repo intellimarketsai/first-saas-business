@@ -6,6 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
+import { createCustomer, getCustomer, listCustomers } from "../dist/modules/customers/customer.service.js";
 import { closeStoreDay, getCurrentStoreDay, openStoreDay, StoreDayConflictError, StoreDayNotOpenError } from "../dist/modules/operations/store-day.service.js";
 import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores } from "../dist/db/schema.js";
 
@@ -41,8 +42,15 @@ test("checkout prices from the catalogue and atomically records payment and stoc
       unitCostMinor: 5100, idempotencyKey: `opening-${suffix}`
     });
 
+    const customer = await createCustomer(db, context, {
+      name: "Aarav Sharma", phone: "+91 9876543210",
+      email: "aarav@example.test", idempotencyKey: `customer-${suffix}`
+    });
+    assert.equal((await listCustomers(db, context)).length, 1);
+
     const saleInput = {
       idempotencyKey: `checkout-${suffix}`,
+      customerId: customer.customer.id,
       items: [{ productId: product.id, quantityMicros: 2_000_000, discountMinor: 1000 }],
       payments: [
         { method: "cash", amountMinor: 5000 },
@@ -55,6 +63,8 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.equal(result.sale.discountMinor, 1000);
     assert.equal(result.sale.taxMinor, 600);
     assert.equal(result.sale.totalMinor, 12600);
+    assert.equal(result.sale.customerId, customer.customer.id);
+    assert.equal((await getCustomer(db, context, customer.customer.id)).sales.length, 1);
     assert.match(result.sale.receiptNumber, /^S-\d{8}$/);
     assert.equal(result.items[0].productNameSnapshot, "Rice 1 kg");
     assert.equal(result.payments.length, 2);

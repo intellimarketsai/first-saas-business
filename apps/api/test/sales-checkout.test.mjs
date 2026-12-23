@@ -6,6 +6,7 @@ import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { InsufficientStockError, recordInventoryMovement, createProduct } from "../dist/modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
+import { closeStoreDay, getCurrentStoreDay, openStoreDay, StoreDayNotOpenError } from "../dist/modules/operations/store-day.service.js";
 import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
@@ -23,6 +24,9 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     });
     const context = await resolveBusinessContext(db, {
       userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    await openStoreDay(db, context, {
+      openingCashMinor: 10000, idempotencyKey: `open-${suffix}`
     });
     const product = await createProduct(db, context, {
       sku: `RICE-${suffix.slice(0, 8)}`, name: "Rice 1 kg", baseUnit: "each",
@@ -50,6 +54,7 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.match(result.sale.receiptNumber, /^S-\d{8}$/);
     assert.equal(result.items[0].productNameSnapshot, "Rice 1 kg");
     assert.equal(result.payments.length, 2);
+    assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 15000);
     assert.equal((await listSales(db, context)).length, 1);
     const receipt = await getSale(db, context, result.sale.id);
     assert.equal(receipt.items.length, 1);
@@ -96,6 +101,17 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.equal((await db.select().from(sales)).length, 1);
     assert.equal((await db.select().from(inventoryMovements)).length, 2);
     assert.equal((await db.select().from(salePayments)).length, 2);
+    const closed = await closeStoreDay(db, context, {
+      closingCashCountedMinor: 14900, idempotencyKey: `close-${suffix}`
+    });
+    assert.equal(closed.expectedCashMinor, 15000);
+    assert.equal(closed.session.varianceMinor, -100);
+    assert.equal((await getCurrentStoreDay(db, context)), null);
+    await assert.rejects(createSale(db, context, {
+      idempotencyKey: `after-close-${suffix}`,
+      items: [{ productId: product.id, quantityMicros: 1_000_000 }],
+      payments: [{ method: "cash", amountMinor: 6825 }]
+    }), StoreDayNotOpenError);
     await assert.rejects(db.run(sql`UPDATE sales SET total_minor = 1 WHERE id = ${result.sale.id}`));
   } finally {
     await close();

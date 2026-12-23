@@ -9,6 +9,7 @@ import { createSale } from "../dist/modules/sales/sales.service.js";
 import {
   createSaleReturn, SaleReturnConflictError
 } from "../dist/modules/sales/sales-return.service.js";
+import { getCurrentStoreDay, openStoreDay } from "../dist/modules/operations/store-day.service.js";
 import {
   inventoryBalances, inventoryMovements, saleRefunds, saleReturnItems, saleReturns
 } from "../dist/db/schema.js";
@@ -28,6 +29,9 @@ test("partial sale returns cap returned quantity and refund only the original li
     });
     const context = await resolveBusinessContext(db, {
       userId, businessId: workspace.business.id, storeId: workspace.store.id
+    });
+    await openStoreDay(db, context, {
+      openingCashMinor: 0, idempotencyKey: `open-${suffix}`
     });
     const product = await createProduct(db, context, {
       sku: `ITEM-${suffix.slice(0, 8)}`, name: "Packaged Item", baseUnit: "each",
@@ -77,6 +81,7 @@ test("partial sale returns cap returned quantity and refund only the original li
     assert.equal((await db.select().from(saleReturnItems)).length, 2);
     assert.equal((await db.select().from(saleRefunds)).length, 2);
     assert.equal((await db.select().from(inventoryMovements)).length, 3);
+    assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 6300);
     await assert.rejects(db.run(sql`UPDATE sale_returns SET refund_total_minor = 1 WHERE id = ${firstReturn.return.id}`));
   } finally {
     await close();

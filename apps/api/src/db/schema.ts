@@ -486,13 +486,6 @@ export const saleRefunds = sqliteTable("sale_refunds", {
   index("sale_refunds_return_idx").on(table.businessId, table.storeId, table.returnId)
 ]);
 
-export const schema = {
-  users, businesses, stores, roles, permissions, rolePermissions,
-  memberships, membershipStoreAccess, auditEvents, productCategories,
-  products, productBarcodes, inventoryMovements, inventoryBalances,
-  storeCounters, sales, saleItems, salePayments,
-  suppliers, goodsReceipts, goodsReceiptItems,
-
 export const storeDaySessions = sqliteTable("store_day_sessions", {
   id: text("id").primaryKey(),
   businessId: text("business_id").notNull(),
@@ -551,6 +544,12 @@ export const cashDrawerEvents = sqliteTable("cash_drawer_events", {
   index("cash_drawer_events_session_created_idx").on(table.businessId, table.storeId, table.sessionId, table.createdAt)
 ]);
 
+export const schema = {
+  users, businesses, stores, roles, permissions, rolePermissions,
+  memberships, membershipStoreAccess, auditEvents, productCategories,
+  products, productBarcodes, inventoryMovements, inventoryBalances,
+  storeCounters, sales, saleItems, salePayments,
+  suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,
   storeDaySessions, cashDrawerEvents
 };

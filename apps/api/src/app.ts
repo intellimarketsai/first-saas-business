@@ -979,5 +979,48 @@ export function buildApp() {
     }
   });
 
+
+  app.patch<{
+    Params: { productId: string };
+    Body: {
+      sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
+      costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
+      description?: string | null; barcode?: string | null; isActive?: boolean;
+    };
+  }>("/products/:productId", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["sku", "name", "baseUnit", "sellingPriceMinor"],
+        properties: {
+          sku: { type: "string", minLength: 1, maxLength: 80 },
+          name: { type: "string", minLength: 1, maxLength: 180 },
+          baseUnit: { type: "string", minLength: 1, maxLength: 20 },
+          sellingPriceMinor: { type: "integer", minimum: 0 },
+          costPriceMinor: { type: "integer", minimum: 0 },
+          taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
+          categoryId: { type: ["string", "null"] },
+          description: { type: ["string", "null"], maxLength: 1000 },
+          barcode: { type: ["string", "null"], maxLength: 80 },
+          isActive: { type: "boolean" }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply);
+    if (!identity) return reply;
+    let database: ReturnType<typeof createDatabase> | undefined;
+    try {
+      database = createDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const product = await updateProduct(database.db, context, request.params.productId, request.body);
+      return { product };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    } finally {
+      await database?.close();
+    }
+  });
+
   return app;
 }

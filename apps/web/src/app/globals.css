@@ -244,3 +244,7 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .drawer-events .receipt-line { padding: 9px 0; text-transform: capitalize; }
 
 .expense-total { margin: 0 0 14px; background: #f4f8f5; border-color: #e1ebe4; }
+
+.search-input { width: 100%; height: 38px; border: 1px solid #dce4de; border-radius: 8px; padding: 0 11px; margin: 0 0 13px; font: inherit; font-size: 11px; }
+.field textarea { width: 100%; border: 1px solid #dce4de; border-radius: 8px; background: #fff; padding: 10px 12px; color: #17211d; font: inherit; font-size: 13px; resize: vertical; }
+.field textarea:focus { outline: none; border-color: #398468; box-shadow: 0 0 0 3px #e7f1eb; }

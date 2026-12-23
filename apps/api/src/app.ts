@@ -358,7 +358,7 @@ export function buildApp() {
 
   app.post<{
     Body: {
-      idempotencyKey: string;
+      idempotencyKey: string; customerId?: string | null;
       items: Array<{ productId: string; quantityMicros: number; discountMinor?: number }>;
       payments: Array<{ method: string; amountMinor: number; reference?: string | null }>;
     };

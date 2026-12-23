@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { useBusinessContext } from "@/components/business-context";
 import { apiRequest } from "@/lib/api";
@@ -15,7 +15,14 @@ export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [productId, setProductId] = useState("");
+  const [movementType, setMovementType] = useState("adjustment");
+  const [direction, setDirection] = useState("increase");
+  const [qty, setQty] = useState("");
+  const [unitCost, setUnitCost] = useState("");
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
@@ -25,13 +32,43 @@ export default function InventoryPage() {
       apiRequest<{ movements: Movement[] }>("/inventory/movements", { businessId, storeId })
     ]);
     setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements);
-  }, [businessId, storeId]);
+    if (!productId && productResult.products[0]) setProductId(productResult.products[0].id);
+  }, [businessId, storeId, productId]);
 
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load inventory.")); }, [refresh]);
   const names = new Map(products.map((product) => [product.id, product.name]));
 
+  async function recordMovement(event: FormEvent) {
+    event.preventDefault(); setError(""); setSaving(true);
+    const quantityMicros = Math.round(Number(qty) * 1_000_000);
+    const sign = movementType === "damage" || (movementType === "adjustment" && direction === "decrease") ? -1 : 1;
+    try {
+      await apiRequest("/inventory/movements", {
+        method: "POST", businessId, storeId,
+        body: {
+          productId, movementType, quantityDeltaMicros: quantityMicros * sign,
+          unitCostMinor: Math.round(Number(unitCost || "0") * 100),
+          idempotencyKey: crypto.randomUUID(), note: note || null
+        }
+      });
+      setQty(""); setUnitCost(""); setNote(""); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to record stock movement."); }
+    finally { setSaving(false); }
+  }
+
   return <DashboardShell title="Inventory" description="Store-wise stock balances and immutable movement history.">
     {error && <div className="inline-error">{error}</div>}
+    <div className="module-layout inventory-layout">
+      <section className="panel form-panel"><div className="eyebrow">STOCK CONTROL</div><h2>Record stock movement</h2><form onSubmit={recordMovement}>
+        <label className="field"><span>Product</span><select required value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+        <label className="field"><span>Movement type</span><select value={movementType} onChange={(e) => setMovementType(e.target.value)}><option value="opening">Opening stock</option><option value="adjustment">Stock adjustment</option><option value="damage">Damage / expiry</option></select></label>
+        {movementType === "adjustment" && <label className="field"><span>Adjustment direction</span><select value={direction} onChange={(e) => setDirection(e.target.value)}><option value="increase">Increase stock</option><option value="decrease">Decrease stock</option></select></label>}
+        <label className="field"><span>Quantity</span><input type="number" min="0.001" step="0.001" required value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+        <label className="field"><span>Unit cost (₹, optional)</span><input type="number" min="0" step="0.01" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} /></label>
+        <label className="field"><span>Reason / note</span><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} /></label>
+        <button className="primary-button" disabled={saving || !products.length}>{saving ? "Recording…" : "Record movement"}</button>
+      </form></section>
+      <div className="inventory-data">
     <div className="metric-grid"><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
     <section className="panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT STOCK</div><h2>Stock balances</h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>
       {balances.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>On hand</th><th>Last updated</th></tr></thead><tbody>{balances.map((balance) => { const product = products.find((p) => p.id === balance.productId); return <tr key={balance.productId}><td><strong>{names.get(balance.productId) || balance.productId}</strong></td><td>{product?.sku || "—"}</td><td>{quantity(balance.quantityMicros)}</td><td>{new Date(balance.updatedAt).toLocaleString()}</td></tr>; })}</tbody></table></div> : <div className="empty-state"><h3>No stock balances</h3><p>Receive stock from a supplier or record an opening stock movement.</p></div>}
@@ -39,5 +76,7 @@ export default function InventoryPage() {
     <section className="panel section-gap"><div className="panel-heading"><div><div className="eyebrow">AUDIT TRAIL</div><h2>Recent stock movements</h2></div></div>
       {movements.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>Movement</th><th>Quantity delta</th><th>Recorded</th></tr></thead><tbody>{movements.map((movement) => <tr key={movement.id}><td>{names.get(movement.productId) || movement.productId}</td><td><span className="tag">{movement.movementType}</span></td><td className={movement.quantityDeltaMicros < 0 ? "negative-value" : "positive-value"}>{movement.quantityDeltaMicros > 0 ? "+" : ""}{quantity(movement.quantityDeltaMicros)}</td><td>{new Date(movement.createdAt).toLocaleString()}</td></tr>)}</tbody></table></div> : <div className="empty-state"><p>No stock movements recorded yet.</p></div>}
     </section>
+      </div>
+    </div>
   </DashboardShell>;
 }

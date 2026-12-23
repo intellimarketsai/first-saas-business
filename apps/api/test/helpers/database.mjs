@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,11 +10,14 @@ export async function createTestDatabase() {
   const client = createClient({ url: `file:${join(directory, "test.db")}` });
   const db = drizzle(client);
   try {
-    const migrationPath = fileURLToPath(
-      new URL("../../drizzle/0000_identity_business_foundation.sql", import.meta.url)
-    );
-    const migrationSql = await readFile(migrationPath, "utf8");
-    await client.executeMultiple(migrationSql);
+    const migrationsDirectory = fileURLToPath(new URL("../../drizzle", import.meta.url));
+    const migrationFiles = (await readdir(migrationsDirectory))
+      .filter((file) => /^\\d+_.*\\.sql$/.test(file))
+      .sort();
+    for (const file of migrationFiles) {
+      const migrationSql = await readFile(join(migrationsDirectory, file), "utf8");
+      await client.executeMultiple(migrationSql);
+    }
   } catch (error) {
     await client.close();
     await rm(directory, { recursive: true, force: true });

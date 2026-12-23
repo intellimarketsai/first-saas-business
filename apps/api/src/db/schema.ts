@@ -150,11 +150,6 @@ export const productCategories = sqliteTable("product_categories", {
 }, (table) => [
   uniqueIndex("product_categories_business_id_unique").on(table.businessId, table.id),
   uniqueIndex("product_categories_business_name_unique").on(table.businessId, sql`lower(${table.name})`),
-  foreignKey({
-    name: "product_categories_parent_fk",
-    columns: [table.businessId, table.parentCategoryId],
-    foreignColumns: [productCategories.businessId, productCategories.id]
-  }).onDelete("set null")
 ]);
 
 export const products = sqliteTable("products", {
@@ -179,7 +174,7 @@ export const products = sqliteTable("products", {
     name: "products_category_fk",
     columns: [table.businessId, table.categoryId],
     foreignColumns: [productCategories.businessId, productCategories.id]
-  }).onDelete("set null"),
+  }).onDelete("restrict"),
   index("products_business_active_idx").on(table.businessId, table.isActive),
   index("products_business_name_idx").on(table.businessId, table.name)
 ]);

@@ -5,9 +5,7 @@ CREATE TABLE product_categories (
   parent_category_id TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
   updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
-  CONSTRAINT product_categories_business_id_unique UNIQUE (business_id, id),
-  CONSTRAINT product_categories_parent_fk FOREIGN KEY (business_id, parent_category_id)
-    REFERENCES product_categories (business_id, id) ON DELETE SET NULL
+  CONSTRAINT product_categories_business_id_unique UNIQUE (business_id, id)
 );
 CREATE UNIQUE INDEX product_categories_business_name_unique ON product_categories (business_id, lower(name));
 
@@ -28,7 +26,7 @@ CREATE TABLE products (
   updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
   CONSTRAINT products_business_id_unique UNIQUE (business_id, id),
   CONSTRAINT products_category_fk FOREIGN KEY (business_id, category_id)
-    REFERENCES product_categories (business_id, id) ON DELETE SET NULL
+    REFERENCES product_categories (business_id, id) ON DELETE RESTRICT
 );
 CREATE UNIQUE INDEX products_business_sku_unique ON products (business_id, lower(sku));
 CREATE INDEX products_business_active_idx ON products (business_id, is_active);

@@ -4,7 +4,6 @@ import {
   auditEvents, goodsReceipts, supplierInvoicePayments, supplierInvoices, suppliers
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
-import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 import {
   findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError
@@ -45,7 +44,7 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
     invoiceNumber, totalMinor: input.totalMinor, dueDate, goodsReceiptId
   })).digest("hex");
 
-  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
+  return db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(supplierInvoices).where(and(
       eq(supplierInvoices.businessId, context.businessId),
       eq(supplierInvoices.idempotencyKey, idempotencyKey)
@@ -85,7 +84,7 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       metadata: { supplierId: input.supplierId, invoiceNumber, totalMinor: input.totalMinor, goodsReceiptId }
     });
     return { invoice, replayed: false };
-  }, { behavior: "immediate" })));
+  });
 }
 
 export async function listSupplierInvoices(db: any, context: RetailBusinessContext) {
@@ -129,7 +128,7 @@ export async function recordSupplierInvoicePayment(db: any, context: RetailBusin
     amountMinor: input.amountMinor, paymentMethod: input.paymentMethod, reference
   })).digest("hex");
 
-  return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
+  return db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(supplierInvoicePayments).where(and(
       eq(supplierInvoicePayments.businessId, context.businessId),
       eq(supplierInvoicePayments.idempotencyKey, idempotencyKey)
@@ -177,5 +176,5 @@ export async function recordSupplierInvoicePayment(db: any, context: RetailBusin
       metadata: { invoiceId, amountMinor: input.amountMinor, paymentMethod: input.paymentMethod }
     });
     return { payment, balanceDueMinor: balanceDueMinor - input.amountMinor, replayed: false };
-  }, { behavior: "immediate" })));
+  });
 }

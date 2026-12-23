@@ -70,7 +70,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     return { method: payment.method, amountMinor: payment.amountMinor, reference };
   });
   const fingerprint = createHash("sha256").update(JSON.stringify({
-    items: normalizedItems, payments: normalizedPayments
+    businessId: context.businessId, storeId, items: normalizedItems, payments: normalizedPayments
   })).digest("hex");
 
   return db.transaction(async (tx: any) => {
@@ -79,7 +79,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
       eq(sales.idempotencyKey, idempotencyKey)
     )).limit(1);
     if (existing) {
-      if (existing.requestFingerprint !== fingerprint) {
+      if (existing.storeId !== storeId || existing.requestFingerprint !== fingerprint) {
         throw new SaleConflictError("The idempotency key was already used for a different sale request.");
       }
       const existingItems = await tx.select().from(saleItems).where(and(

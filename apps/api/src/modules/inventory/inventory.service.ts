@@ -109,7 +109,10 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
         existing.productId === input.productId &&
         existing.movementType === input.movementType &&
         existing.quantityDeltaMicros === input.quantityDeltaMicros &&
-        existing.unitCostMinor === unitCostMinor;
+        existing.unitCostMinor === unitCostMinor &&
+        existing.referenceType === (input.referenceType ?? null) &&
+        existing.referenceId === (input.referenceId ?? null) &&
+        existing.note === (input.note?.trim() || null);
       if (!sameRequest) throw new InventoryConflictError("The idempotency key was already used for a different movement.");
       const [balance] = await tx.select().from(inventoryBalances).where(and(
         eq(inventoryBalances.businessId, context.businessId),

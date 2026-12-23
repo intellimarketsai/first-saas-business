@@ -267,3 +267,9 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .inventory-layout { grid-template-columns: minmax(260px, .65fr) minmax(0, 1.35fr); }
 .inventory-data { min-width: 0; }
 @media (max-width: 1000px) { .inventory-layout { grid-template-columns: 1fr; } }
+
+.store-access-list { background: #f6f8f6; border-radius: 8px; padding: 12px; margin: 10px 0 16px; }
+.field-label { display: block; color: #7d8a82; font-size: 10px; font-weight: 800; margin-bottom: 9px; }
+.store-access-list .check-field { padding: 6px 0; font-size: 11px; }
+.store-access-list .check-field small { color: #98a49c; margin-left: auto; }
+.danger-link { color: #b14c3c; }

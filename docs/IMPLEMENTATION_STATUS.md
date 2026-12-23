@@ -43,12 +43,13 @@
 - Cash drawer cash-in, cash-out, cash-drop and payout adjustment events with idempotency, audit records and overdraw protection.
 - Immutable expense ledger with cash expenses atomically recorded as drawer payouts.
 - Business-scoped customer records, optional customer association on POS sales and customer purchase history.
+- Team member assignment for already-verified accounts, role-based permissions, selected-store access and soft removal.
 - Store-day daily summary report API and dashboard metrics for sales, returns, expenses, payment mix, cash reconciliation and top products.
 - Weekly store operating schedule configuration and read/update APIs using local HH:MM times.
 - Business/store membership and permission checks in the implemented business-specific routes.
 - Isolated libSQL test database helper that applies all SQL migrations in order.
 - Supabase email/password signup and login screens, verified-account onboarding and business/store selection.
-- Authenticated Next.js workspace with product catalogue, barcode-first POS, customer directory, inventory, purchasing, sales/returns, store operations and expense screens.
+- Authenticated Next.js workspace with product catalogue, barcode-first POS, customer directory, team access, inventory, purchasing, sales/returns, store operations and expense screens.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 
 ## Product and inventory design rules
@@ -63,12 +64,13 @@
 - TiDB is not part of the first-customer deployment. Do not add a dual-write path.
 
 ## Known gaps — not production-ready
-- No deployed Supabase project configuration, password reset or invite-based team onboarding.
+- No deployed Supabase project configuration, password reset or email-delivered team invitations; employees must self-register, verify and sign in before assignment.
 - No shared authorization middleware applied to every business-specific route; current routes perform explicit server-side context resolution.
 - No purchase orders, supplier invoices/payments, supplier payable ledger or reconciliation.
 - No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
 - No COGS/margin calculations, inventory valuation, tax reporting or downloadable management reports.
 - No loyalty points, customer segmentation, marketing consent/preferences or PII retention/export workflows.
+- No employee shifts, cashier-specific tills or shift handover workflow.
 - No sale voids, exchanges, refund-provider integration, original-tender reconciliation or refund approval workflow.
 - No automatic scheduled opening/closing, staff shift sessions, till assignment or cash adjustment approval workflow.
 - Payment rows record tender/refund allocations and references only; they do not prove provider settlement.
@@ -83,7 +85,7 @@
 3. Implement sale voids and exchanges as immutable reversal workflows.
 4. Add purchase orders, supplier invoices/payments and reconciliation around the existing goods-receipt foundation.
 5. Add scheduled opening/closing reminders, staff shifts and controlled cash-in/cash-out/cash-drop workflows.
-6. Add loyalty/CRM policy, supplier payables, COGS and downloadable management reports; revisit TiDB only after measuring query/data needs.
+6. Add employee shifts, loyalty/CRM policy, supplier payables, COGS and downloadable management reports; revisit TiDB only after measuring query/data needs.
 7. Complete security, backup/restore, monitoring and deployment validation before any live customer transactions.
 
 Do not use this scaffold for live retail transactions until the remaining security, concurrency, accounting and operational controls are validated.

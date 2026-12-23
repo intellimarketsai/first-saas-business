@@ -544,6 +544,27 @@ export const cashDrawerEvents = sqliteTable("cash_drawer_events", {
   index("cash_drawer_events_session_created_idx").on(table.businessId, table.storeId, table.sessionId, table.createdAt)
 ]);
 
+
+export const storeOperatingSchedules = sqliteTable("store_operating_schedules", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  dayOfWeek: integer("day_of_week").notNull(),
+  isClosed: integer("is_closed", { mode: "boolean" }).notNull().default(false),
+  opensAt: text("opens_at"),
+  closesAt: text("closes_at"),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("store_operating_schedules_business_store_day_unique").on(table.businessId, table.storeId, table.dayOfWeek),
+  foreignKey({
+    name: "store_operating_schedules_store_fk",
+    columns: [table.businessId, table.storeId],
+    foreignColumns: [stores.businessId, stores.id]
+  }).onDelete("cascade")
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -551,5 +572,6 @@ export const schema = {
   storeCounters, sales, saleItems, salePayments,
   suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,
-  storeDaySessions, cashDrawerEvents
+  storeDaySessions, cashDrawerEvents,
+  storeOperatingSchedules
 };

@@ -43,6 +43,13 @@
       "when": 1798039300000,
       "tag": "0005_store_day_cash_drawer",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798039600000,
+      "tag": "0006_store_operating_schedule",
+      "breakpoints": true
     }
   ]
 }

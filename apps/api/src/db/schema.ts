@@ -338,11 +338,6 @@ export const salePayments = sqliteTable("sale_payments", {
   index("sale_payments_sale_idx").on(table.businessId, table.saleId)
 ]);
 
-export const schema = {
-  users, businesses, stores, roles, permissions, rolePermissions,
-  memberships, membershipStoreAccess, auditEvents, productCategories,
-  products, productBarcodes, inventoryMovements, inventoryBalances,
-
 export const suppliers = sqliteTable("suppliers", {
   id: text("id").primaryKey(),
   businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
@@ -416,6 +411,10 @@ export const goodsReceiptItems = sqliteTable("goods_receipt_items", {
   index("goods_receipt_items_product_idx").on(table.businessId, table.productId)
 ]);
 
+export const schema = {
+  users, businesses, stores, roles, permissions, rolePermissions,
+  memberships, membershipStoreAccess, auditEvents, productCategories,
+  products, productBarcodes, inventoryMovements, inventoryBalances,
   storeCounters, sales, saleItems, salePayments,
   suppliers, goodsReceipts, goodsReceiptItems
 };

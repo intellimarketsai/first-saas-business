@@ -28,11 +28,11 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let currentUserId: string | null = null;
-    const supabase = getSupabaseClient();
-    if (!supabase) { setReady(true); return; }
+    const supabaseClient = getSupabaseClient();
+    if (!supabaseClient) { setReady(true); return; }
 
     async function initialize() {
-      const { data } = await supabase.auth.getUser();
+      const { data } = await supabaseClient.auth.getUser();
       if (!active) return;
       currentUserId = data.user?.id ?? null;
       const storedUserId = window.localStorage.getItem(USER_KEY);
@@ -48,7 +48,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
       }
       setUserId(currentUserId);
       setReady(true);
-      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: listener } = supabaseClient.auth.onAuthStateChange((_event, session) => {
         const nextUserId = session?.user.id ?? null;
         if (nextUserId !== currentUserId) {
           currentUserId = nextUserId;

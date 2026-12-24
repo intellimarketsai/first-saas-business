@@ -263,6 +263,10 @@ export async function createStore(db: any, context: any, input: StoreInput) {
   const values = validateStoreInput(input);
   const id = randomUUID();
   return db.transaction(async (tx: any) => {
+    const [duplicate] = await tx.select({ id: stores.id }).from(stores).where(and(
+      eq(stores.businessId, context.businessId), sql`lower(${stores.code}) = ${String(values.code).toLowerCase()}`
+    )).limit(1);
+    if (duplicate) throw new StoreManagementConflictError("A store with this code already exists in this business.");
     const [store] = await tx.insert(stores).values({
       id, businessId: context.businessId, code: values.code as string, name: values.name as string,
       timeZone: (values.timeZone as string | undefined) ?? "Asia/Kolkata", addressLine1: (values.addressLine1 as string | null | undefined) ?? null,
@@ -285,6 +289,12 @@ export async function updateStore(db: any, context: any, storeId: string, input:
   return db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(stores).where(and(eq(stores.id, storeId), eq(stores.businessId, context.businessId))).limit(1);
     if (!existing) throw new StoreManagementValidationError("Store not found in this business.");
+    if (values.code !== undefined) {
+      const [duplicate] = await tx.select({ id: stores.id }).from(stores).where(and(
+        eq(stores.businessId, context.businessId), sql`lower(${stores.code}) = ${String(values.code).toLowerCase()}`
+      )).limit(1);
+      if (duplicate && duplicate.id !== storeId) throw new StoreManagementConflictError("A store with this code already exists in this business.");
+    }
     if (isActive === false && existing.isActive) {
       const [activeCount] = await tx.select({ count: sql`count(*)` }).from(stores).where(and(eq(stores.businessId, context.businessId), eq(stores.isActive, true)));
       if (Number(activeCount.count) <= 1) throw new StoreManagementConflictError("A business must keep at least one active store.");

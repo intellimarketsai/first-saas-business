@@ -85,7 +85,7 @@ export async function getSetupReadiness(db: any, context: any) {
   const customerCount = await count(db, customers, eq(customers.businessId, context.businessId));
   const staffCount = await count(db, memberships, and(eq(memberships.businessId, context.businessId), eq(memberships.status, "active")));
   const hardwareCount = await count(db, hardwareDevices, and(eq(hardwareDevices.businessId, context.businessId), eq(hardwareDevices.storeId, context.storeId), eq(hardwareDevices.status, "active")));
-  const saved = new Map(progressRows.map((row: any) => [row.stepKey, row]));
+  const saved = new Map<string, any>(progressRows.map((row: any): [string, any] => [row.stepKey, row]));
   const steps = [
     { key: "business_profile", title: "Business profile", required: true, complete: Boolean(business?.name && business?.businessType), href: "/setup" },
     { key: "store_profile", title: "Store details", required: true, complete: Boolean(store?.name && store?.code), href: "/stores" },

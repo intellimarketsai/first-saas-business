@@ -1,5 +1,6 @@
 -- Add the tax component retained from original sale lines so refunds can reverse output GST proportionately.
 ALTER TABLE sale_return_items ADD COLUMN tax_minor INTEGER NOT NULL DEFAULT 0 CHECK (tax_minor >= 0);
+DROP TRIGGER sale_return_items_no_update;
 
 -- Backfill historical partial returns proportionately, with the final return receiving the remaining tax pennies.
 WITH ordered AS (
@@ -34,3 +35,5 @@ allocated AS (
 )
 UPDATE sale_return_items
 SET tax_minor = (SELECT allocated.tax_minor FROM allocated WHERE allocated.id = sale_return_items.id);
+
+CREATE TRIGGER sale_return_items_no_update BEFORE UPDATE ON sale_return_items BEGIN SELECT RAISE(ABORT,'sale return items are immutable'); END;

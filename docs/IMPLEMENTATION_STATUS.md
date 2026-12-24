@@ -193,3 +193,18 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - Added Starter/Growth/Scale usage quotas and backend capacity checks for stores, products and team seats.
 - Added Subscription & Billing workspace with plan, lifecycle, usage, trial and billing request controls.
 - Payment gateway checkout, signed provider webhooks, automated invoice generation/tax calculation, dunning and platform operator approval console remain unconfigured; paid plan requests are queued rather than activated automatically.
+
+## Part 14 — Hardware & external integrations
+- Added store-scoped hardware device registry for barcode scanners, receipt printers, cash drawers, weighing scales, customer displays, payment terminals and label printers.
+- Device connection modes include keyboard wedge, browser/OS printing, local bridge, serial, USB, network and vendor SDK.
+- Added high-entropy one-time device pairing tokens. Only SHA-256 hashes are stored; authenticated device heartbeat updates connection state. Device pairing can be revoked by disabling/retiring the device.
+- Added business-scoped external provider connection catalogue for payments, accounting, ecommerce, logistics and messaging, with provider/account references, non-secret settings and audited lifecycle status.
+- Added integrations.manage permission for owner/admin/manager; API access is business/store scoped and every configuration mutation is audited.
+- Added Hardware & Integrations UI with device registration, pairing, enable/disable/retire, provider records and hardware compatibility guidance.
+- Credential-like settings keys are rejected. Provider connection cannot be marked connected without a provider-specific verified adapter.
+- Browser HID barcode scanner support remains keyboard input; browser/OS print is the safe baseline. Direct ESC/POS, drawer kick, scale protocols and terminal SDKs require trusted local/vendor adapters.
+
+### Part 14 boundaries
+- No vendor credentials, payment gateway, accounting sync, ecommerce sync, logistics booking, WhatsApp messaging, signed webhook processing or provider-specific OAuth flows are activated. The provider catalogue is a configuration registry, not a live connector.
+- No generic hardware discovery, raw ESC/POS/local bridge daemon, serial scale reader, customer-display transport or payment-terminal command channel is shipped. Hardware online state confirms heartbeat only, not device function.
+- Production rollout still needs vendor-specific adapter implementations, secret-manager references, webhook signature verification, sandbox certification, retry/idempotency policies and device compatibility testing.

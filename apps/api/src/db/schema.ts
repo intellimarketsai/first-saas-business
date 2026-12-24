@@ -948,6 +948,47 @@ export const subscriptionPayments = sqliteTable("subscription_payments", {
 ]);
 
 
+
+export const hardwareDevices = sqliteTable("hardware_devices", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  storeId: text("store_id").notNull(),
+  deviceType: text("device_type", { enum: ["barcode_scanner","receipt_printer","cash_drawer","weighing_scale","customer_display","payment_terminal","label_printer"] }).notNull(),
+  name: text("name").notNull(),
+  manufacturer: text("manufacturer"),
+  model: text("model"),
+  connectionMode: text("connection_mode", { enum: ["keyboard_wedge","browser_print","local_bridge","serial","usb","network","vendor_sdk"] }).notNull(),
+  status: text("status", { enum: ["active","disabled","retired"] }).notNull().default("active"),
+  connectionState: text("connection_state", { enum: ["unknown","online"] }).notNull().default("unknown"),
+  pairingTokenHash: text("pairing_token_hash").notNull(),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
+  createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  foreignKey({ name: "hardware_devices_store_fk", columns: [table.businessId, table.storeId], foreignColumns: [stores.businessId, stores.id] }).onDelete("cascade"),
+  index("hardware_devices_store_idx").on(table.businessId, table.storeId, table.createdAt),
+  index("hardware_devices_status_idx").on(table.status, table.lastSeenAt)
+]);
+
+export const integrationConnections = sqliteTable("integration_connections", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  providerKey: text("provider_key").notNull(),
+  category: text("category", { enum: ["payments","accounting","ecommerce","logistics","messaging","other"] }).notNull(),
+  displayName: text("display_name").notNull(),
+  status: text("status", { enum: ["configuration_required","disabled"] }).notNull().default("configuration_required"),
+  externalAccountRef: text("external_account_ref"),
+  settings: text("settings", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  lastSyncAt: integer("last_sync_at", { mode: "timestamp_ms" }),
+  createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("integration_connections_provider_unique").on(table.businessId, table.providerKey),
+  index("integration_connections_business_category_idx").on(table.businessId, table.category, table.status)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -959,5 +1000,6 @@ export const schema = {
   storeOperatingSchedules, expenses, customers,
   supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems,
   ledgerAccounts, journalEntries, journalLines,
-  saasPlans, businessSubscriptions, subscriptionPlanRequests, subscriptionInvoices, subscriptionPayments
+  saasPlans, businessSubscriptions, subscriptionPlanRequests, subscriptionInvoices, subscriptionPayments,
+  hardwareDevices, integrationConnections
 };

@@ -1,4 +1,10 @@
 import { sql } from "drizzle-orm";
+import {
+  IntegrationConflictError, IntegrationValidationError, createIntegrationConnection,
+  listIntegrationConnections, updateIntegrationConnection, registerHardwareDevice,
+  listHardwareDevices, updateHardwareDevice, recordHardwareHeartbeat
+} from "./modules/integrations/integrations.service.js";
+
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { createRequestRateLimiter } from "./security.js";
@@ -109,10 +115,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof SubscriptionValidationError || error instanceof AgentValidationError || error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
+  if (error instanceof IntegrationValidationError || error instanceof SubscriptionValidationError || error instanceof AgentValidationError || error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof SubscriptionConflictError || error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError || error instanceof AccountingConflictError) {
+  if (error instanceof IntegrationConflictError || error instanceof SubscriptionConflictError || error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError || error instanceof AccountingConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -1705,6 +1711,65 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); const today = new Date().toISOString().slice(0,10); return getGeneralLedger(database.db, context, request.query.accountCode ?? "", request.query.from ?? `${today.slice(0,4)}-01-01`, request.query.to ?? today); }
     catch (error) { return sendDomainError(reply, error); }
   });
+
+
+  app.get("/integrations/hardware/devices", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request,true); return {devices:await listHardwareDevices(database.db,context)}; }
+    catch(error){ return sendDomainError(reply,error); }
+  });
+  app.post<{Body:{deviceType:string;name:string;manufacturer?:string;model?:string;connectionMode:string}}>(
+    "/integrations/hardware/devices",
+    {schema:{body:{type:"object",additionalProperties:false,required:["deviceType","name","connectionMode"],properties:{
+      deviceType:{type:"string",enum:["barcode_scanner","receipt_printer","cash_drawer","weighing_scale","customer_display","payment_terminal","label_printer"]},
+      name:{type:"string",minLength:1,maxLength:100},manufacturer:{type:"string",maxLength:80},model:{type:"string",maxLength:80},
+      connectionMode:{type:"string",enum:["keyboard_wedge","browser_print","local_bridge","serial","usb","network","vendor_sdk"]}
+    }}}},
+    async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+      try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const result=await registerHardwareDevice(database.db,context,request.body);return reply.code(201).send(result);}
+      catch(error){return sendDomainError(reply,error);}
+    }
+  );
+  app.patch<{Params:{deviceId:string};Body:{status:"active"|"disabled"|"retired"}}>(
+    "/integrations/hardware/devices/:deviceId",
+    {schema:{body:{type:"object",additionalProperties:false,required:["status"],properties:{status:{type:"string",enum:["active","disabled","retired"]}}}}},
+    async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+      try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);return await updateHardwareDevice(database.db,context,request.params.deviceId,request.body);}
+      catch(error){return sendDomainError(reply,error);}
+    }
+  );
+  app.post<{Params:{deviceId:string}}>(
+    "/integrations/hardware/devices/:deviceId/heartbeat",
+    async(request,reply)=>{try{const database=await getDatabase();const token=request.headers["x-device-token"];return await recordHardwareHeartbeat(database.db,request.params.deviceId,typeof token==="string"?token:"");}
+      catch(error){return sendDomainError(reply,error);}
+    }
+  );
+  app.get("/integrations/connections",async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return {connections:await listIntegrationConnections(database.db,context)};}
+    catch(error){return sendDomainError(reply,error);}
+  });
+  app.post<{Body:{providerKey:string;category:string;displayName:string;externalAccountRef?:string;settings?:Record<string,unknown>}}>(
+    "/integrations/connections",
+    {schema:{body:{type:"object",additionalProperties:false,required:["providerKey","category","displayName"],properties:{
+      providerKey:{type:"string",minLength:1,maxLength:60},category:{type:"string",enum:["payments","accounting","ecommerce","logistics","messaging","other"]},
+      displayName:{type:"string",minLength:1,maxLength:120},externalAccountRef:{type:"string",maxLength:160},settings:{type:"object"}
+    }}}},
+    async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+      try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return reply.code(201).send({connection:await createIntegrationConnection(database.db,context,request.body)});}
+      catch(error){return sendDomainError(reply,error);}
+    }
+  );
+  app.patch<{Params:{connectionId:string};Body:{status:"configuration_required"|"disabled";displayName?:string;externalAccountRef?:string|null;settings?:Record<string,unknown>}}>(
+    "/integrations/connections/:connectionId",
+    {schema:{body:{type:"object",additionalProperties:false,required:["status"],properties:{
+      status:{type:"string",enum:["configuration_required","disabled"]},displayName:{type:"string",minLength:1,maxLength:120},
+      externalAccountRef:{type:["string","null"],maxLength:160},settings:{type:"object"}
+    }}}},
+    async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+      try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return await updateIntegrationConnection(database.db,context,request.params.connectionId,request.body);}
+      catch(error){return sendDomainError(reply,error);}
+    }
+  );
 
   return app;
 }

@@ -14,6 +14,7 @@ type Store = { id: string; name: string; code: string; timeZone: string };
 const navigation = [
   { href: "/dashboard", label: "Overview", icon: "◫" },
   { href: "/billing", label: "Subscription & billing", icon: "₹", permission: "billing.manage" },
+  { href: "/integrations", label: "Hardware & integrations", icon: "⌘", permission: "integrations.manage" },
   { href: "/pos", label: "Point of sale", icon: "▣", permission: "pos.sell" },
   { href: "/products", label: "Products", icon: "▤", permission: "products.read" },
   { href: "/customers", label: "Customers", icon: "♙", permission: "sales.read" },

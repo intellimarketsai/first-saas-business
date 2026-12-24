@@ -8,7 +8,7 @@ export class PurchaseOrderValidationError extends Error { constructor(message:st
 export class PurchaseOrderConflictError extends Error { constructor(message:string){super(message);this.name="PurchaseOrderConflictError";} }
 const SCALE=1_000_000n;
 function lineCost(q:number,u:number){const n=(BigInt(q)*BigInt(u)+SCALE/2n)/SCALE;if(n>BigInt(Number.MAX_SAFE_INTEGER))throw new PurchaseOrderValidationError("Purchase order total is too large.");return Number(n);}
-function validDate(v:string){if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(v))return false;const d=new Date(`${v}T00:00:00.000Z`);return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v;}
+function validDate(v:string){if(v.length!==10||v[4]!=="-"||v[7]!=="-")return false;const d=new Date(`${v}T00:00:00.000Z`);return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===v;}
 export async function createPurchaseOrder(db:any,context:RetailBusinessContext,input:{supplierId:string;idempotencyKey:string;expectedDeliveryDate?:string|null;notes?:string|null;items:Array<{productId:string;quantityMicros:number;unitCostMinor:number}>}){
  assertPermission(context,"purchasing.manage");const storeId=context.storeId;if(!storeId)throw new PurchaseOrderValidationError("A store-scoped context is required.");
  const key=input.idempotencyKey.trim(),date=input.expectedDeliveryDate?.trim()||null,notes=input.notes?.trim()||null;

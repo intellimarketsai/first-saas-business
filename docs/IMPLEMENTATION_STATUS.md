@@ -70,28 +70,29 @@
 - TiDB is not part of the first-customer deployment. Do not add a dual-write path.
 
 ## Known gaps — not production-ready
-- No deployed Supabase project configuration, password reset or email-delivered team invitations; employees must self-register, verify and sign in before assignment.
-- No shared authorization middleware applied to every business-specific route; current routes perform explicit server-side context resolution.
+- A real Supabase project and production secrets still need to be configured; password recovery and email-delivered team invitations are not implemented.
+- Business routes currently perform explicit server-side authentication, tenant-context and service-permission checks. A shared route pre-handler is not yet in place, so new routes must follow the existing guard pattern and receive authorization tests.
 - No purchase orders, invoice line matching, supplier credits/debit notes, AP aging or supplier statement reconciliation.
 - No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
 - No COGS/margin calculations, inventory valuation, tax reporting or downloadable management reports.
 - No loyalty points, customer segmentation, marketing consent/preferences or PII retention/export workflows.
 - No employee shifts, cashier-specific tills or shift handover workflow.
-- No sale voids, exchanges, refund-provider integration, original-tender reconciliation or refund approval workflow.
+- Sale voids are implemented as immutable reversal records; exchanges, provider-side refunds, settlement reconciliation and refund approval workflows remain open.
 - No automatic scheduled opening/closing, staff shift sessions, till assignment or cash adjustment approval workflow.
 - Payment rows record tender/refund allocations and references only; they do not prove provider settlement.
 - GST component splitting, statutory invoice compliance and tax treatment still require qualified domain validation.
-- No inventory concurrency stress test, offline synchronization or multi-counter conflict/reconciliation.
-- No production secrets, rate limiting, CORS/origin policy, backups, restore drills, monitoring or deployment validation.
-- No full HTTP integration tests for Supabase-authenticated product, inventory, purchasing, sales and returns routes.
+- Inventory, checkout and cash-drawer concurrency stress tests exist. Offline synchronization and multi-counter conflict/reconciliation do not.
+- Runtime startup validation, explicit production CORS origins, bounded request bodies/timeouts, safe unhandled-error responses and per-process rate limiting are implemented. Rate limits are not shared across API instances; a distributed limiter is required before horizontal scaling.
+- Production secrets management, automated backups, restore drills, monitoring, alerting and deployment validation remain open.
+- HTTP integration coverage currently proves authentication, tenant/store boundaries and role denial for representative routes; full workflow coverage across every module remains open.
 
 ## Next vertical slices
-1. Add HTTP integration tests for authenticated business routes, permission denial and cross-tenant/store isolation.
-2. Add inventory and checkout concurrency stress tests plus safe retry handling for transient libSQL write contention.
-3. Implement sale voids and exchanges as immutable reversal workflows.
-4. Add purchase orders, supplier invoices/payments and reconciliation around the existing goods-receipt foundation.
-5. Add scheduled opening/closing reminders, staff shifts and controlled cash-in/cash-out/cash-drop workflows.
-6. Add employee shifts, loyalty/CRM policy, supplier purchase orders/credits, COGS and downloadable management reports; revisit TiDB only after measuring query/data needs.
-7. Complete security, backup/restore, monitoring and deployment validation before any live customer transactions.
+1. Expand authenticated HTTP integration tests across all business modules, role combinations and selected-store memberships.
+2. Consolidate route authentication and tenant resolution into a shared pre-handler without weakening existing service-level permission checks.
+3. Add purchase orders, invoice line matching, supplier credits/debit notes and supplier statement reconciliation.
+4. Add exchanges, provider refund integration and payment settlement reconciliation.
+5. Add employee shifts, cashier-specific tills, handovers and approval-controlled cash adjustments.
+6. Add loyalty/CRM consent policy, COGS, inventory valuation and downloadable management reports.
+7. Complete distributed rate limiting, secrets management, backup/restore, monitoring and deployment validation before live customer transactions.
 
-Do not use this scaffold for live retail transactions until the remaining security, concurrency, accounting and operational controls are validated.
+Do not use this scaffold for live retail transactions until the remaining security, accounting, integration and operational controls are validated.

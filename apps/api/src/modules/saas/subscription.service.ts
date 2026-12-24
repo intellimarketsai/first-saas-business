@@ -16,11 +16,11 @@ async function ensureSubscription(db: any, businessId: string) {
   let [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
   if (!subscription) {
     const now = new Date();
-    await db.insert(businessSubscriptions).values({id:randomUUID(),businessId,planId:"plan_starter",status:"active",startsAt:now}).onConflictDoNothing();
+    await db.insert(businessSubscriptions).values({id:randomUUID(),businessId,planId:"plan_starter",status:"expired",startsAt:now}).onConflictDoNothing();
     [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
   }
   if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= new Date()) {
-    await db.update(businessSubscriptions).set({planId:"plan_starter",status:"active",trialEndsAt:subscription.trialEndsAt,currentPeriodStart:null,currentPeriodEnd:null,cancelAtPeriodEnd:false,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
+    await db.update(businessSubscriptions).set({planId:"plan_starter",status:"expired",trialEndsAt:subscription.trialEndsAt,currentPeriodStart:null,currentPeriodEnd:null,cancelAtPeriodEnd:false,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
     [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
   }
   if (subscription?.status === "active" && subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= new Date()) {
@@ -65,9 +65,10 @@ export async function requestSubscriptionPlan(db:any,context:any,input:{planCode
   if(message && message.length>1000) throw new SubscriptionValidationError("The billing request message is too long.");
   const [plan]=await db.select().from(saasPlans).where(and(eq(saasPlans.code,input.planCode),eq(saasPlans.isActive,true))).limit(1);
   if(!plan) throw new SubscriptionValidationError("The requested plan is unavailable.");
-  if(plan.billingMode!=="contact_sales") throw new SubscriptionValidationError("The free Starter plan does not require a sales request.");
+  if(plan.billingMode!=="contact_sales") throw new SubscriptionValidationError("This plan does not support a sales-assisted activation request.");
   const subscription=await ensureSubscription(db,context.businessId);
-  if(subscription.planId===plan.id) throw new SubscriptionConflictError("This business is already on the selected plan.");
+  const starterReactivation=plan.code==="starter" && subscription.planId===plan.id && subscription.status==="expired";
+  if(subscription.planId===plan.id && !starterReactivation) throw new SubscriptionConflictError("This business is already on the selected plan.");
   const [pending]=await db.select({id:subscriptionPlanRequests.id}).from(subscriptionPlanRequests).where(and(eq(subscriptionPlanRequests.businessId,context.businessId),eq(subscriptionPlanRequests.status,"pending"))).limit(1);
   if(pending) throw new SubscriptionConflictError("A plan request is already pending for this business.");
   const id=randomUUID(),now=new Date();

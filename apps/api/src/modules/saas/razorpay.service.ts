@@ -239,6 +239,13 @@ export async function processRazorpayWebhook(db: any, input: {
           await tx.update(businessSubscriptions).set({
             status: "trialing", providerStatus: "cancelled", cancelAtPeriodEnd: true, updatedAt: now
           }).where(eq(businessSubscriptions.id, local.id));
+        } else if ((event.event === "subscription.cancelled" || event.event === "subscription.completed") &&
+          local.status === "active" && local.currentPeriodEnd && local.currentPeriodEnd > now) {
+          // Provider cancellation stops future renewals; retain already-paid local access through the stored entitlement end date.
+          await tx.update(businessSubscriptions).set({
+            status: "active", cancelAtPeriodEnd: true,
+            providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
+          }).where(eq(businessSubscriptions.id, local.id));
         } else if (event.event === "subscription.cancelled" || event.event === "subscription.completed") {
           await tx.update(businessSubscriptions).set({
             status: "canceled", canceledAt: now, cancelAtPeriodEnd: false,

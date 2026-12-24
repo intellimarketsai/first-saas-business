@@ -27,7 +27,7 @@ export default function SignupPage() {
     const { data, error: authError } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(), password,
       options: {
-        data: { full_name: name.trim() },
+        data: { full_name: name.trim(), legal_acceptance: { terms_version: "2026-12-24", privacy_version: "2026-12-24", accepted_at: new Date().toISOString() } },
         emailRedirectTo: `${window.location.origin}/auth/callback?next=/continue`
       }
     });

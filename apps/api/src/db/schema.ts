@@ -903,7 +903,8 @@ export const businessSubscriptions = sqliteTable("business_subscriptions", {
 }, (table) => [
   uniqueIndex("business_subscriptions_business_unique").on(table.businessId),
   uniqueIndex("business_subscriptions_id_business_unique").on(table.businessId, table.id),
-  index("business_subscriptions_status_idx").on(table.status, table.currentPeriodEnd)
+  index("business_subscriptions_status_idx").on(table.status, table.currentPeriodEnd),
+  uniqueIndex("business_subscriptions_provider_subscription_unique").on(table.provider, table.providerSubscriptionId).where(sql`${table.providerSubscriptionId} IS NOT NULL`)
 ]);
 
 export const subscriptionPlanRequests = sqliteTable("subscription_plan_requests", {

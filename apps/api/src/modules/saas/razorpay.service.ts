@@ -130,7 +130,7 @@ export async function cancelRazorpaySubscription(subscriptionId: string, cancelA
   if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new BillingValidationError("The linked provider subscription ID is invalid.");
   return razorpayRequest(`/subscriptions/${subscriptionId}/cancel`, "POST", { cancel_at_cycle_end: cancelAtCycleEnd });
 }
-function validSignature(rawBody: Buffer, signature: string, secret: string) {
+export function verifyRazorpayWebhookSignature(rawBody: Buffer, signature: string, secret: string) {
   const expected = createHmac("sha256", secret).update(rawBody).digest();
   let supplied: Buffer;
   try { supplied = Buffer.from(signature, "hex"); } catch { return false; }
@@ -145,7 +145,7 @@ export async function processRazorpayWebhook(db: any, input: {
   rawBody: Buffer; signature: string | undefined; eventId: string | undefined;
 }) {
   const secret = requiredEnv("RAZORPAY_WEBHOOK_SECRET");
-  if (!input.signature || !validSignature(input.rawBody, input.signature, secret)) {
+  if (!input.signature || !verifyRazorpayWebhookSignature(input.rawBody, input.signature, secret)) {
     throw new BillingValidationError("Invalid Razorpay webhook signature.");
   }
   if (!input.eventId || input.eventId.length > 200) throw new BillingValidationError("The Razorpay event ID header is missing or invalid.");

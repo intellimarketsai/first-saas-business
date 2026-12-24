@@ -58,6 +58,17 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
   const providerPlanId = providerPlanEnv(planCode);
   const [plan] = await db.select().from(saasPlans).where(and(eq(saasPlans.code, planCode), eq(saasPlans.isActive, true))).limit(1);
   if (!plan) throw new BillingValidationError("The selected plan is unavailable.");
+  const expectedAmount = plan.billingInterval === "yearly" ? plan.annualPriceMinor : plan.monthlyPriceMinor;
+  if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0) throw new BillingConflictError("The local plan price is not configured for this billing interval.");
+  const providerPlan = await razorpayRequest(`/plans/${providerPlanId}`, "GET");
+  const expectedPeriod = plan.billingInterval === "yearly" ? "yearly" : "monthly";
+  if (Number(providerPlan.item?.amount) !== expectedAmount ||
+      providerPlan.item?.currency !== plan.currencyCode ||
+      providerPlan.period !== expectedPeriod ||
+      Number(providerPlan.interval) !== 1 ||
+      providerPlan.item?.active === false) {
+    throw new BillingConflictError("The configured Razorpay Plan does not match the approved local plan price, currency or billing interval.");
+  }
   const [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId, context.businessId)).limit(1);
   if (!subscription) throw new BillingConflictError("Create the business workspace before starting billing.");
   if (subscription.providerStatus === "creating" || (subscription.providerSubscriptionId && !["cancelled", "completed", "expired"].includes(subscription.providerStatus ?? ""))) {

@@ -115,12 +115,12 @@ async function authorizedBusinessContext(
   const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
   // Keep billing routes available so expired businesses can start a trial or request activation.
   // Every other business-scoped route requires an active subscription.
-  if (!route.startsWith("/saas/") && route !== "/business-context") {
+  if (!route.startsWith("/saas/") && !route.startsWith("/setup/") && route !== "/business-profile" && route !== "/business-context") {
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
     if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
-      const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId);
+      const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) && ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
       await database.db.update(businessSubscriptions).set({
         ...(hasMandate ? {} : { planId: "plan_starter" }),
         status: hasMandate ? "past_due" : "expired",

@@ -418,16 +418,40 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
 
   app.post<{ Body: { items: ProductInput[] } }>("/products/import", {
-    schema: { body: { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", additionalProperties: false, required: ["sku", "name", "baseUnit", "sellingPriceMinor"], properties: {
-      sku: { type: "string", minLength: 1, maxLength: 80 }, name: { type: "string", minLength: 1, maxLength: 180 }, baseUnit: { type: "string", minLength: 1, maxLength: 20 },
-      sellingPriceMinor: { type: "integer", minimum: 0 }, costPriceMinor: { type: "integer", minimum: 0 }, taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
-      categoryId: { type: ["string", "null"] }, description: { type: ["string", "null"], maxLength: 1000 }, barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
-    } } } } }
+    schema: {
+      body: {
+        type: "object", additionalProperties: false, required: ["items"],
+        properties: {
+          items: {
+            type: "array", minItems: 1, maxItems: 200,
+            items: {
+              type: "object", additionalProperties: false, required: ["sku", "name", "baseUnit", "sellingPriceMinor"],
+              properties: {
+                sku: { type: "string", minLength: 1, maxLength: 80 },
+                name: { type: "string", minLength: 1, maxLength: 180 },
+                baseUnit: { type: "string", minLength: 1, maxLength: 20 },
+                sellingPriceMinor: { type: "integer", minimum: 0 },
+                costPriceMinor: { type: "integer", minimum: 0 },
+                taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
+                categoryId: { type: ["string", "null"] },
+                description: { type: ["string", "null"], maxLength: 1000 },
+                barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
+              }
+            }
+          }
+        }
+      }
+    }
   }, async (request, reply) => {
-    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
-    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request);
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
       return await importProducts(database.db, context, request.body.items);
-    } catch (error) { return sendDomainError(reply, error); }
+    } catch (error) {
+      return sendDomainError(reply, error);
+    }
   });
   app.get<{ Params: { barcode: string } }>("/products/by-barcode/:barcode", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);

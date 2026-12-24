@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   auditEvents, businesses, membershipStoreAccess, memberships, permissions,
-  rolePermissions, roles, stores, users
+  rolePermissions, roles, stores, users, storeDaySessions
 } from "../../db/schema.js";
 import type { VerifiedIdentity } from "../auth/supabase-auth.js";
 
@@ -211,4 +211,106 @@ export async function listAccessibleStores(db: any, input: {
       eq(membershipStoreAccess.membershipId, context.membershipId),
       eq(stores.isActive, true)
     )).orderBy(asc(stores.name));
+}
+
+
+export class StoreManagementValidationError extends Error {
+  constructor(message: string) { super(message); this.name = "StoreManagementValidationError"; }
+}
+export class StoreManagementConflictError extends Error {
+  constructor(message: string) { super(message); this.name = "StoreManagementConflictError"; }
+}
+export type StoreInput = {
+  code: string; name: string; timeZone?: string;
+  addressLine1?: string | null; addressLine2?: string | null;
+  city?: string | null; state?: string | null; postalCode?: string | null; countryCode?: string;
+};
+function validateStoreInput(input: Partial<StoreInput>, partial = false) {
+  const result: Record<string, unknown> = {};
+  if (!partial || input.code !== undefined) {
+    const code = input.code?.trim().toUpperCase();
+    if (!code || code.length > 40 || !/^[A-Z0-9_-]+$/.test(code)) throw new StoreManagementValidationError("Store code must use 1–40 letters, numbers, hyphens or underscores.");
+    result.code = code;
+  }
+  if (!partial || input.name !== undefined) {
+    const name = input.name?.trim();
+    if (!name || name.length > 180) throw new StoreManagementValidationError("Store name must be between 1 and 180 characters.");
+    result.name = name;
+  }
+  if (input.timeZone !== undefined) {
+    try { new Intl.DateTimeFormat("en", { timeZone: input.timeZone }); }
+    catch { throw new StoreManagementValidationError("A valid IANA time zone is required."); }
+    result.timeZone = input.timeZone;
+  }
+  if (input.countryCode !== undefined) {
+    const countryCode = input.countryCode.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(countryCode)) throw new StoreManagementValidationError("Country code must be a two-letter ISO code.");
+    result.countryCode = countryCode;
+  }
+  for (const [key, max] of [["addressLine1",180],["addressLine2",180],["city",100],["state",100],["postalCode",20]] as const) {
+    const value = input[key];
+    if (value !== undefined) {
+      const normalized = value?.trim() || null;
+      if (normalized && normalized.length > max) throw new StoreManagementValidationError(`${key} is too long.`);
+      result[key] = normalized;
+    }
+  }
+  if (!Object.keys(result).length) throw new StoreManagementValidationError("Provide at least one store field to update.");
+  return result;
+}
+export async function createStore(db: any, context: any, input: StoreInput) {
+  assertPermission(context, "stores.manage");
+  const values = validateStoreInput(input);
+  const id = randomUUID();
+  return db.transaction(async (tx: any) => {
+    const [store] = await tx.insert(stores).values({
+      id, businessId: context.businessId, code: values.code as string, name: values.name as string,
+      timeZone: (values.timeZone as string | undefined) ?? "Asia/Kolkata", addressLine1: (values.addressLine1 as string | null | undefined) ?? null,
+      addressLine2: (values.addressLine2 as string | null | undefined) ?? null, city: (values.city as string | null | undefined) ?? null, state: (values.state as string | null | undefined) ?? null,
+      postalCode: (values.postalCode as string | null | undefined) ?? null, countryCode: (values.countryCode as string | undefined) ?? "IN"
+    }).returning();
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "store.created", entityType: "store", entityId: id,
+      metadata: { code: store.code, name: store.name }
+    });
+    return store;
+  });
+}
+export async function updateStore(db: any, context: any, storeId: string, input: Partial<StoreInput> & { isActive?: boolean }) {
+  assertPermission(context, "stores.manage");
+  const { isActive, ...storeInput } = input;
+  const values = Object.keys(storeInput).length ? validateStoreInput(storeInput, true) : {};
+  if (isActive === undefined && !Object.keys(values).length) throw new StoreManagementValidationError("Provide at least one store field to update.");
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(stores).where(and(eq(stores.id, storeId), eq(stores.businessId, context.businessId))).limit(1);
+    if (!existing) throw new StoreManagementValidationError("Store not found in this business.");
+    if (isActive === false && existing.isActive) {
+      const [activeCount] = await tx.select({ count: sql`count(*)` }).from(stores).where(and(eq(stores.businessId, context.businessId), eq(stores.isActive, true)));
+      if (Number(activeCount.count) <= 1) throw new StoreManagementConflictError("A business must keep at least one active store.");
+      const [openSession] = await tx.select({ id: storeDaySessions.id }).from(storeDaySessions).where(and(
+        eq(storeDaySessions.businessId, context.businessId), eq(storeDaySessions.storeId, storeId), eq(storeDaySessions.status, "open")
+      )).limit(1);
+      if (openSession) throw new StoreManagementConflictError("Close the store day before deactivating this store.");
+    }
+    const [store] = await tx.update(stores).set({ ...(values as any), ...(isActive === undefined ? {} : { isActive }), updatedAt: new Date() })
+      .where(and(eq(stores.id, storeId), eq(stores.businessId, context.businessId))).returning();
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: isActive === undefined ? "store.updated" : isActive ? "store.activated" : "store.deactivated",
+      entityType: "store", entityId: storeId,
+      metadata: { changedFields: [...Object.keys(values), ...(isActive === undefined ? [] : ["isActive"])] }
+    });
+    return store;
+  });
+}
+export async function listBusinessStores(db: any, context: any, includeInactive = false) {
+  assertPermission(context, "stores.manage");
+  return db.select({
+    id: stores.id, businessId: stores.businessId, code: stores.code, name: stores.name,
+    addressLine1: stores.addressLine1, addressLine2: stores.addressLine2, city: stores.city,
+    state: stores.state, postalCode: stores.postalCode, countryCode: stores.countryCode,
+    timeZone: stores.timeZone, isActive: stores.isActive, createdAt: stores.createdAt, updatedAt: stores.updatedAt
+  }).from(stores).where(and(eq(stores.businessId, context.businessId), ...(includeInactive ? [] : [eq(stores.isActive, true)])))
+    .orderBy(asc(stores.name));
 }

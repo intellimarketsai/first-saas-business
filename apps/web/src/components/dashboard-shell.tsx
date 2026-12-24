@@ -21,7 +21,8 @@ const navigation = [
   { href: "/purchasing", label: "Purchasing", icon: "↙", permission: "purchasing.manage" },
   { href: "/sales", label: "Sales & returns", icon: "↗", permission: "sales.read" },
   { href: "/expenses", label: "Expenses", icon: "−", permission: "finance.manage" },
-  { href: "/operations", label: "Store operations", icon: "◷", permission: "stores.manage" }
+  { href: "/operations", label: "Store operations", icon: "◷", permission: "stores.manage" },
+  { href: "/stores", label: "Store management", icon: "⌂", permission: "stores.manage" }
 ];
 
 export function DashboardShell({ children, title, description }: {

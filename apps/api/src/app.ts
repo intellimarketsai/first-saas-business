@@ -5,8 +5,8 @@ import { createRequestRateLimiter } from "./security.js";
 import { createDatabase } from "./db/client.js";
 import {
   BusinessAccessDeniedError,
-  BusinessProvisioningError,
-  createBusinessWorkspace, listAccessibleStores, listBusinessesForUser,
+  BusinessProvisioningError, StoreManagementValidationError, StoreManagementConflictError,
+  createBusinessWorkspace, createStore, updateStore, listBusinessStores, listAccessibleStores, listBusinessesForUser, type StoreInput,
   resolveBusinessContext,
   syncSupabaseIdentity
 } from "./modules/business/business.service.js";
@@ -102,10 +102,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -883,6 +883,55 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     }
   });
 
+
+  app.get<{ Params: { businessId: string }; Querystring: { includeInactive?: string } }>("/businesses/:businessId/stores/manage", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      if (context.businessId !== request.params.businessId) throw new BusinessAccessDeniedError();
+      return { stores: await listBusinessStores(database.db, context, request.query.includeInactive === "true") };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.post<{ Params: { businessId: string }; Body: StoreInput }>("/businesses/:businessId/stores", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["code", "name"], properties: {
+      code: { type: "string", minLength: 1, maxLength: 40 }, name: { type: "string", minLength: 1, maxLength: 180 },
+      timeZone: { type: "string", maxLength: 80 }, addressLine1: { type: ["string","null"], maxLength: 180 },
+      addressLine2: { type: ["string","null"], maxLength: 180 }, city: { type: ["string","null"], maxLength: 100 },
+      state: { type: ["string","null"], maxLength: 100 }, postalCode: { type: ["string","null"], maxLength: 20 },
+      countryCode: { type: "string", minLength: 2, maxLength: 2 }
+    }}}
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      if (context.businessId !== request.params.businessId) throw new BusinessAccessDeniedError();
+      return reply.code(201).send({ store: await createStore(database.db, context, request.body) });
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.patch<{ Params: { businessId: string; storeId: string }; Body: Partial<StoreInput> & { isActive?: boolean } }>("/businesses/:businessId/stores/:storeId", {
+    schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: {
+      code: { type: "string", minLength: 1, maxLength: 40 }, name: { type: "string", minLength: 1, maxLength: 180 },
+      timeZone: { type: "string", maxLength: 80 }, addressLine1: { type: ["string","null"], maxLength: 180 },
+      addressLine2: { type: ["string","null"], maxLength: 180 }, city: { type: ["string","null"], maxLength: 100 },
+      state: { type: ["string","null"], maxLength: 100 }, postalCode: { type: ["string","null"], maxLength: 20 },
+      countryCode: { type: "string", minLength: 2, maxLength: 2 }, isActive: { type: "boolean" }
+    }}}
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      if (context.businessId !== request.params.businessId) throw new BusinessAccessDeniedError();
+      return { store: await updateStore(database.db, context, request.params.storeId, request.body) };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
 
   app.post<{
     Body: {

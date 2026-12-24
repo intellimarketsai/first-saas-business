@@ -306,3 +306,21 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
   .print-receipt .receipt-total { font-size: 11pt; font-weight: bold; margin-top: 2mm; }
   .print-receipt footer { margin-top: 4mm; }
 }
+
+/* Store administration */
+.workspace-grid { display: grid; grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.15fr); gap: 18px; align-items: start; }
+.stacked-form { display: grid; gap: 12px; }
+.panel-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+.panel-heading h2 { margin: 0 0 5px; }
+.panel-heading p, .data-list-row p { margin: 0; color: var(--muted, #687386); font-size: 13px; }
+.checkbox-field { display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 13px; }
+.checkbox-field input { width: auto; }
+.data-list { display: grid; }
+.data-list-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border, #e5e7eb); }
+.data-list-row strong { display: block; margin-bottom: 4px; }
+.status-pill { display: inline-flex; margin-top: 7px; padding: 3px 8px; border-radius: 999px; background: #f1f2f4; color: #606875; font-size: 11px; }
+.status-active { background: #e8f5ed; color: #17643a; }
+.row-actions { display: flex; gap: 10px; }
+.inline-success { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: #e8f5ed; color: #17643a; }
+@media (max-width: 900px) { .workspace-grid { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .data-list-row { align-items: flex-start; flex-direction: column; } .panel-heading { flex-direction: column; } }

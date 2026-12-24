@@ -19,6 +19,7 @@
 - AI: later, with deterministic business records remaining the source of truth.
 
 ## Implemented in the current branch
+- Store management: create stores, edit branch identity/address/timezone, activate/deactivate with audit events, active-store safeguard and open-store-day deactivation guard; permission-gated management listing includes inactive stores.
 - pnpm workspace, Next.js shell and Fastify API shell.
 - Turso/libSQL Drizzle client, configuration and SQL migrations.
 - User profile, business, store, membership, role/permission and audit-event schema.

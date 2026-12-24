@@ -29,51 +29,59 @@ const MOVEMENT_TYPES = new Set([
   "adjustment", "damage", "transfer_in", "transfer_out"
 ]);
 
-export async function createProduct(db: any, context: RetailBusinessContext, input: {
-  sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
-  costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-  description?: string | null; barcode?: string | null;
-}) {
-  assertPermission(context, "products.write");
-  const sku = input.sku.trim();
-  const name = input.name.trim();
-  const baseUnit = input.baseUnit.trim().toLowerCase();
-  const barcode = input.barcode?.trim() || null;
-  const costPriceMinor = input.costPriceMinor ?? 0;
-  const taxRateBps = input.taxRateBps ?? 0;
+export type ProductInput = { sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null; description?: string | null; barcode?: string | null; barcodes?: string[] };
+function normalizeProductBarcodes(input: ProductInput) {
+  const values = input.barcodes ?? (input.barcode ? [input.barcode] : []);
+  const result = [...new Set(values.map(value => value.trim()).filter(Boolean))];
+  if (result.length > 20 || result.some(value => value.length > 64 || !/^[0-9A-Za-z-]+$/.test(value))) throw new CatalogueValidationError("A product can have up to 20 barcodes; each must contain 1 to 64 letters, numbers or hyphens.");
+  return result;
+}
+function validateProductInput(input: ProductInput) {
+  const sku = input.sku.trim().toUpperCase(), name = input.name.trim(), baseUnit = input.baseUnit.trim().toLowerCase();
+  const costPriceMinor = input.costPriceMinor ?? 0, taxRateBps = input.taxRateBps ?? 0, barcodes = normalizeProductBarcodes(input);
   if (!sku || sku.length > 80) throw new CatalogueValidationError("SKU must be between 1 and 80 characters.");
   if (!name || name.length > 180) throw new CatalogueValidationError("Product name must be between 1 and 180 characters.");
   if (!BASE_UNITS.has(baseUnit)) throw new CatalogueValidationError("Unsupported base unit.");
-  for (const [field, value] of [["selling price", input.sellingPriceMinor], ["cost price", costPriceMinor]] as const) {
-    if (!Number.isSafeInteger(value) || value < 0) throw new CatalogueValidationError(`The ${field} must be a non-negative integer in paise.`);
+  for (const [field, value] of [["selling price", input.sellingPriceMinor], ["cost price", costPriceMinor]] as const) if (!Number.isSafeInteger(value) || value < 0) throw new CatalogueValidationError(`The ${field} must be a non-negative integer in paise.`);
+  if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) throw new CatalogueValidationError("Tax rate must be between 0 and 10000 basis points.");
+  if (input.description && input.description.length > 1000) throw new CatalogueValidationError("Product description is too long.");
+  return { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes };
+}
+async function assertCatalogueReferences(tx: any, businessId: string, categoryId: string | null | undefined, sku: string, barcodes: string[], excludeProductId?: string) {
+  const [skuOwner] = await tx.select({ id: products.id }).from(products).where(and(eq(products.businessId, businessId), sql`lower(${products.sku}) = ${sku.toLowerCase()}`)).limit(1);
+  if (skuOwner && skuOwner.id !== excludeProductId) throw new InventoryConflictError("This SKU is already assigned to another product.");
+  if (categoryId) {
+    const [category] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(eq(productCategories.id, categoryId), eq(productCategories.businessId, businessId), eq(productCategories.isActive, true))).limit(1);
+    if (!category) throw new CatalogueValidationError("Select an active category belonging to this business.");
   }
-  if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
-    throw new CatalogueValidationError("Tax rate must be between 0 and 10000 basis points.");
+  for (const barcode of barcodes) {
+    const [owner] = await tx.select({ id: productBarcodes.productId }).from(productBarcodes).where(and(eq(productBarcodes.businessId, businessId), eq(productBarcodes.barcode, barcode))).limit(1);
+    if (owner && owner.id !== excludeProductId) throw new InventoryConflictError("A barcode is already assigned to another product.");
   }
-  if (barcode && (barcode.length > 64 || !/^[0-9A-Za-z-]+$/.test(barcode))) {
-    throw new CatalogueValidationError("Barcode must contain 1 to 64 letters, numbers or hyphens.");
-  }
+}
 
+export async function createProduct(db: any, context: RetailBusinessContext, input: ProductInput) {
+  assertPermission(context, "products.write");
+  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes } = validateProductInput(input);
   return db.transaction(async (tx: any) => {
+    await assertCatalogueReferences(tx, context.businessId, input.categoryId, sku, barcodes);
     const productId = randomUUID();
-    const [product] = await tx.insert(products).values({
-      id: productId, businessId: context.businessId, categoryId: input.categoryId ?? null,
-      sku, name, description: input.description?.trim() || null, baseUnit,
-      quantityScale: 1000000, sellingPriceMinor: input.sellingPriceMinor,
-      costPriceMinor, taxRateBps
-    }).returning();
-    if (barcode) {
-      await tx.insert(productBarcodes).values({
-        id: randomUUID(), businessId: context.businessId, productId, barcode
-      });
-    }
-    await tx.insert(auditEvents).values({
-      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-      action: "product.created", entityType: "product", entityId: productId,
-      metadata: { sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, taxRateBps }
-    });
-    return product;
+    const [product] = await tx.insert(products).values({ id: productId, businessId: context.businessId, categoryId: input.categoryId ?? null, sku, name, description: input.description?.trim() || null, baseUnit, quantityScale: 1000000, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps }).returning();
+    if (barcodes.length) await tx.insert(productBarcodes).values(barcodes.map(barcode => ({ id: randomUUID(), businessId: context.businessId, productId, barcode })));
+    await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: "product.created", entityType: "product", entityId: productId, metadata: { sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, taxRateBps, barcodeCount: barcodes.length } });
+    return { ...product, barcode: barcodes[0] ?? null, barcodes };
   });
+}
+
+export async function importProducts(db: any, context: RetailBusinessContext, items: ProductInput[]) {
+  assertPermission(context, "products.write");
+  if (!Array.isArray(items) || items.length < 1 || items.length > 200) throw new CatalogueValidationError("Import must contain between 1 and 200 products per batch.");
+  const results: Array<{ row: number; status: "created" | "error"; productId?: string; message?: string }> = [];
+  for (let index = 0; index < items.length; index++) {
+    try { const product = await createProduct(db, context, items[index]); results.push({ row: index + 1, status: "created", productId: product.id }); }
+    catch (error) { results.push({ row: index + 1, status: "error", message: error instanceof Error ? error.message : "Import row failed." }); }
+  }
+  return { total: items.length, imported: results.filter(row => row.status === "created").length, failed: results.filter(row => row.status === "error").length, results };
 }
 
 export async function recordInventoryMovement(db: any, context: RetailBusinessContext, input: {
@@ -172,90 +180,36 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
   }, { behavior: "immediate" })));
 }
 
-export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50) {
+export async function listProducts(db: any, context: RetailBusinessContext, search = "", limit = 50, options: { includeInactive?: boolean; categoryId?: string | null } = {}) {
   assertPermission(context, "products.read");
-  const term = search.trim().slice(0, 100);
-  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const term = search.trim().slice(0, 100), safeLimit = Math.max(1, Math.min(500, Math.trunc(limit) || 50));
   const rows = await db.select().from(products).where(and(
     eq(products.businessId, context.businessId),
-    eq(products.isActive, true),
+    options.includeInactive ? undefined : eq(products.isActive, true),
+    options.categoryId ? eq(products.categoryId, options.categoryId) : undefined,
     term ? or(like(products.name, `%${term}%`), like(products.sku, `%${term}%`)) : undefined
   )).orderBy(asc(products.name)).limit(safeLimit);
   return Promise.all(rows.map(async (product: { id: string }) => {
-    const barcodes = await db.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(
-      eq(productBarcodes.businessId, context.businessId),
-      eq(productBarcodes.productId, product.id)
-    ));
-    return { ...product, barcode: barcodes[0]?.barcode ?? null };
+    const rows = await db.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, product.id))).orderBy(asc(productBarcodes.barcode));
+    const barcodes = rows.map((row: { barcode: string }) => row.barcode);
+    return { ...product, barcode: barcodes[0] ?? null, barcodes };
   }));
 }
 
-export async function updateProduct(db: any, context: RetailBusinessContext, productId: string, input: {
-  sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
-  costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-  description?: string | null; barcode?: string | null; isActive?: boolean;
-}) {
+export async function updateProduct(db: any, context: RetailBusinessContext, productId: string, input: ProductInput & { isActive?: boolean }) {
   assertPermission(context, "products.write");
-  const sku = input.sku.trim();
-  const name = input.name.trim();
-  const baseUnit = input.baseUnit.trim().toLowerCase();
-  const barcode = input.barcode?.trim() || null;
-  const costPriceMinor = input.costPriceMinor ?? 0;
-  const taxRateBps = input.taxRateBps ?? 0;
-  if (!sku || sku.length > 80 || !name || name.length > 180) throw new CatalogueValidationError("Product SKU and name are required.");
-  if (!BASE_UNITS.has(baseUnit)) throw new CatalogueValidationError("Unsupported product base unit.");
-  if (!Number.isSafeInteger(input.sellingPriceMinor) || input.sellingPriceMinor < 0 ||
-      !Number.isSafeInteger(costPriceMinor) || costPriceMinor < 0 ||
-      !Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
-    throw new CatalogueValidationError("Product prices and tax rate are invalid.");
-  }
-  if (input.description && input.description.length > 1000) throw new CatalogueValidationError("Product description is too long.");
-  if (barcode && barcode.length > 80) throw new CatalogueValidationError("Product barcode is too long.");
-
+  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes } = validateProductInput(input);
   return db.transaction(async (tx: any) => {
-    const [existing] = await tx.select().from(products).where(and(
-      eq(products.id, productId), eq(products.businessId, context.businessId)
-    )).limit(1);
+    const [existing] = await tx.select().from(products).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).limit(1);
     if (!existing) throw new CatalogueValidationError("Product not found in this business.");
-    const [skuOwner] = await tx.select({ id: products.id }).from(products).where(and(
-      eq(products.businessId, context.businessId),
-      sql`lower(${products.sku}) = ${sku.toLowerCase()}`
-    )).limit(1);
-    if (skuOwner && skuOwner.id !== productId) throw new InventoryConflictError("This SKU is already assigned to another product.");
-    if (input.categoryId) {
-      const [category] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
-        eq(productCategories.id, input.categoryId), eq(productCategories.businessId, context.businessId)
-      )).limit(1);
-      if (!category) throw new CatalogueValidationError("Product category not found in this business.");
+    await assertCatalogueReferences(tx, context.businessId, input.categoryId, sku, barcodes, productId);
+    if (input.barcodes !== undefined || input.barcode !== undefined) {
+      await tx.delete(productBarcodes).where(and(eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, productId)));
+      if (barcodes.length) await tx.insert(productBarcodes).values(barcodes.map(barcode => ({ id: randomUUID(), businessId: context.businessId, productId, barcode })));
     }
-    if (barcode) {
-      const [barcodeOwner] = await tx.select().from(productBarcodes).where(and(
-        eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.barcode, barcode)
-      )).limit(1);
-      if (barcodeOwner && barcodeOwner.productId !== productId) throw new InventoryConflictError("This barcode is already assigned to another product.");
-      await tx.delete(productBarcodes).where(and(
-        eq(productBarcodes.businessId, context.businessId),
-        eq(productBarcodes.productId, productId)
-      ));
-      await tx.insert(productBarcodes).values({
-        id: randomUUID(), businessId: context.businessId, productId, barcode
-      });
-    }
-    const [updated] = await tx.update(products).set({
-      sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor,
-      costPriceMinor, taxRateBps, categoryId: input.categoryId ?? null,
-      description: input.description?.trim() || null,
-      isActive: input.isActive ?? existing.isActive, updatedAt: new Date()
-    }).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).returning();
-    await tx.insert(auditEvents).values({
-      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-      action: "product.updated", entityType: "product", entityId: productId,
-      metadata: { sku, name, sellingPriceMinor: input.sellingPriceMinor, isActive: updated.isActive }
-    });
-    const barcodes = await tx.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(
-      eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, productId)
-    ));
-    return { ...updated, barcode: barcodes[0]?.barcode ?? null };
+    const [updated] = await tx.update(products).set({ sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps, categoryId: input.categoryId ?? null, description: input.description?.trim() || null, isActive: input.isActive ?? existing.isActive, updatedAt: new Date() }).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).returning();
+    await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: input.isActive === false && existing.isActive ? "product.deactivated" : input.isActive === true && !existing.isActive ? "product.activated" : "product.updated", entityType: "product", entityId: productId, metadata: { sku, name, sellingPriceMinor: input.sellingPriceMinor, isActive: updated.isActive, barcodeCount: barcodes.length } });
+    return { ...updated, barcode: barcodes[0] ?? null, barcodes };
   });
 }
 
@@ -290,11 +244,13 @@ export async function createProductCategory(db: any, context: RetailBusinessCont
   if (input.parentCategoryId) {
     const [parent] = await db.select({ id: productCategories.id }).from(productCategories).where(and(
       eq(productCategories.id, input.parentCategoryId),
-      eq(productCategories.businessId, context.businessId)
+      eq(productCategories.businessId, context.businessId), eq(productCategories.isActive, true)
     )).limit(1);
     if (!parent) throw new CatalogueValidationError("Parent category does not exist in this business.");
   }
   return db.transaction(async (tx: any) => {
+    const [duplicate] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(eq(productCategories.businessId, context.businessId), sql`lower(${productCategories.name}) = ${name.toLowerCase()}`)).limit(1);
+    if (duplicate) throw new InventoryConflictError("A category with this name already exists in this business.");
     const [category] = await tx.insert(productCategories).values({
       id: randomUUID(), businessId: context.businessId, name,
       parentCategoryId: input.parentCategoryId ?? null
@@ -308,11 +264,47 @@ export async function createProductCategory(db: any, context: RetailBusinessCont
   });
 }
 
-export async function listProductCategories(db: any, context: RetailBusinessContext) {
+export async function listProductCategories(db: any, context: RetailBusinessContext, includeInactive = false) {
   assertPermission(context, "products.read");
-  return db.select().from(productCategories)
-    .where(eq(productCategories.businessId, context.businessId))
-    .orderBy(asc(productCategories.name));
+  return db.select().from(productCategories).where(and(eq(productCategories.businessId, context.businessId), includeInactive ? undefined : eq(productCategories.isActive, true))).orderBy(asc(productCategories.name));
+}
+
+export async function updateProductCategory(db: any, context: RetailBusinessContext, categoryId: string, input: { name?: string; parentCategoryId?: string | null; isActive?: boolean }) {
+  assertPermission(context, "products.write");
+  const name = input.name?.trim();
+  if (input.name !== undefined && (!name || name.length > 100)) throw new CatalogueValidationError("Category name must be between 1 and 100 characters.");
+  if (input.name === undefined && input.parentCategoryId === undefined && input.isActive === undefined) throw new CatalogueValidationError("Provide a category field to update.");
+  return db.transaction(async (tx: any) => {
+    const [existing] = await tx.select().from(productCategories).where(and(eq(productCategories.id, categoryId), eq(productCategories.businessId, context.businessId))).limit(1);
+    if (!existing) throw new CatalogueValidationError("Category not found in this business.");
+    const parentId = input.parentCategoryId === undefined ? existing.parentCategoryId : input.parentCategoryId;
+    if (parentId) {
+      if (parentId === categoryId) throw new CatalogueValidationError("A category cannot be its own parent.");
+      const all = await tx.select({ id: productCategories.id, parentCategoryId: productCategories.parentCategoryId, isActive: productCategories.isActive }).from(productCategories).where(eq(productCategories.businessId, context.businessId));
+      let cursor: string | null = parentId; const visited = new Set<string>();
+      while (cursor) {
+        if (cursor === categoryId) throw new CatalogueValidationError("Moving this category would create a category cycle.");
+        if (visited.has(cursor)) throw new CatalogueValidationError("The category hierarchy already contains a cycle.");
+        visited.add(cursor); cursor = all.find((row: { id: string; parentCategoryId: string | null }) => row.id === cursor)?.parentCategoryId ?? null;
+      }
+      const parent = all.find((row: { id: string }) => row.id === parentId);
+      if (!parent) throw new CatalogueValidationError("Parent category not found in this business.");
+      if (input.isActive === true && !parent.isActive) throw new CatalogueValidationError("Activate the parent category before activating this subcategory.");
+    }
+    if (input.isActive === false && existing.isActive) {
+      const [assigned] = await tx.select({ id: products.id }).from(products).where(and(eq(products.businessId, context.businessId), eq(products.categoryId, categoryId), eq(products.isActive, true))).limit(1);
+      if (assigned) throw new InventoryConflictError("Move active products to another category before deactivating this category.");
+      const [child] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(eq(productCategories.businessId, context.businessId), eq(productCategories.parentCategoryId, categoryId), eq(productCategories.isActive, true))).limit(1);
+      if (child) throw new InventoryConflictError("Move active subcategories before deactivating this category.");
+    }
+    if (name !== undefined) {
+      const [duplicate] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(eq(productCategories.businessId, context.businessId), sql`lower(${productCategories.name}) = ${name.toLowerCase()}`)).limit(1);
+      if (duplicate && duplicate.id !== categoryId) throw new InventoryConflictError("A category with this name already exists in this business.");
+    }
+    const [updated] = await tx.update(productCategories).set({ ...(name === undefined ? {} : { name }), ...(input.parentCategoryId === undefined ? {} : { parentCategoryId: input.parentCategoryId }), ...(input.isActive === undefined ? {} : { isActive: input.isActive }), updatedAt: new Date() }).where(and(eq(productCategories.id, categoryId), eq(productCategories.businessId, context.businessId))).returning();
+    await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: input.isActive === false ? "product_category.deactivated" : input.isActive === true ? "product_category.activated" : "product_category.updated", entityType: "product_category", entityId: categoryId, metadata: { changedFields: Object.keys(input) } });
+    return updated;
+  });
 }
 
 export async function findProductByBarcode(db: any, context: RetailBusinessContext, barcode: string) {

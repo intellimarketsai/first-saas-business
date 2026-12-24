@@ -87,6 +87,13 @@
 - Production secrets management, automated backups, restore drills, monitoring, alerting and deployment validation remain open.
 - HTTP integration coverage currently proves authentication, tenant/store boundaries and role denial for representative routes; full workflow coverage across every module remains open.
 
+## Product & catalogue management
+- Product master supports normalized unique SKU, name/description, base unit, selling/cost prices in paise, tax rate in basis points, category assignment and up to 20 unique barcodes per product.
+- Category hierarchy supports create, rename, reparent, cycle prevention and soft deactivation; categories with active products or active children cannot be deactivated.
+- Product activation/deactivation preserves historic records; product listing supports search, category filtering and inactive visibility.
+- CSV import supports batches up to 200 rows with per-row success/error results; CSV export is available from the catalogue screen.
+- Product/category mutations are permission-gated and audited; category/product/SKU/barcode references are business-scoped.
+
 ## Next vertical slices
 1. Expand authenticated HTTP integration tests across all business modules, role combinations and selected-store memberships.
 2. Consolidate business/store context resolution where route semantics allow, while retaining service-level permission checks and the shared authentication pre-handler.

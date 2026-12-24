@@ -12,9 +12,9 @@ import {
 } from "./modules/business/business.service.js";
 import { createSupabaseAdmin, createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
 import {
-  CatalogueValidationError, createProductCategory, findProductByBarcode,
+  CatalogueValidationError, createProductCategory, updateProductCategory, findProductByBarcode, importProducts,
   getInventoryBalances, InsufficientStockError, InventoryConflictError,
-  listInventoryMovements, listProductCategories, listProducts, createProduct,
+  listInventoryMovements, listProductCategories, listProducts, createProduct, type ProductInput,
   recordInventoryMovement, updateProduct
 } from "./modules/inventory/inventory.service.js";
 import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
@@ -256,14 +256,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
 
 
-  app.get<{ Querystring: { q?: string; limit?: number } }>("/products", async (request, reply) => {
+  app.get<{ Querystring: { q?: string; limit?: number; includeInactive?: string; categoryId?: string } }>("/products", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
-      return { products: await listProducts(database.db, context, request.query.q ?? "", request.query.limit) };
+      return { products: await listProducts(database.db, context, request.query.q ?? "", request.query.limit, { includeInactive: request.query.includeInactive === "true", categoryId: request.query.categoryId }) };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -273,7 +273,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     Body: {
       sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
       costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-      description?: string | null; barcode?: string | null;
+      description?: string | null; barcode?: string | null; barcodes?: string[];
     };
   }>("/products", {
     schema: {
@@ -289,7 +289,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
           categoryId: { type: ["string", "null"] },
           description: { type: ["string", "null"], maxLength: 2000 },
-          barcode: { type: ["string", "null"], maxLength: 64 }
+          barcode: { type: ["string", "null"], maxLength: 64 }, barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
         }
       }
     }
@@ -371,14 +371,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
 
 
-  app.get("/product-categories", async (request, reply) => {
+  app.get<{ Querystring: { includeInactive?: string } }>("/product-categories", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
-      return { categories: await listProductCategories(database.db, context) };
+      return { categories: await listProductCategories(database.db, context, request.query.includeInactive === "true") };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -408,6 +408,27 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     }
   });
 
+  app.patch<{ Params: { categoryId: string }; Body: { name?: string; parentCategoryId?: string | null; isActive?: boolean } }>("/product-categories/:categoryId", {
+    schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: { name: { type: "string", minLength: 1, maxLength: 100 }, parentCategoryId: { type: ["string", "null"] }, isActive: { type: "boolean" } } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request);
+      return { category: await updateProductCategory(database.db, context, request.params.categoryId, request.body) };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.post<{ Body: { items: ProductInput[] } }>("/products/import", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", minItems: 1, maxItems: 200, items: { type: "object", additionalProperties: false, required: ["sku", "name", "baseUnit", "sellingPriceMinor"], properties: {
+      sku: { type: "string", minLength: 1, maxLength: 80 }, name: { type: "string", minLength: 1, maxLength: 180 }, baseUnit: { type: "string", minLength: 1, maxLength: 20 },
+      sellingPriceMinor: { type: "integer", minimum: 0 }, costPriceMinor: { type: "integer", minimum: 0 }, taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
+      categoryId: { type: ["string", "null"] }, description: { type: ["string", "null"], maxLength: 1000 }, barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
+    } } } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request);
+      return await importProducts(database.db, context, request.body.items);
+    } catch (error) { return sendDomainError(reply, error); }
+  });
   app.get<{ Params: { barcode: string } }>("/products/by-barcode/:barcode", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
@@ -1091,7 +1112,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     Body: {
       sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
       costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-      description?: string | null; barcode?: string | null; isActive?: boolean;
+      description?: string | null; barcode?: string | null; barcodes?: string[]; isActive?: boolean;
     };
   }>("/products/:productId", {
     schema: {
@@ -1107,7 +1128,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
           categoryId: { type: ["string", "null"] },
           description: { type: ["string", "null"], maxLength: 1000 },
-          barcode: { type: ["string", "null"], maxLength: 80 },
+          barcode: { type: ["string", "null"], maxLength: 80 }, barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } },
           isActive: { type: "boolean" }
         }
       }

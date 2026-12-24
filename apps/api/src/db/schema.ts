@@ -145,6 +145,7 @@ export const productCategories = sqliteTable("product_categories", {
   businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   parentCategoryId: text("parent_category_id"),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt()
 }, (table) => [

@@ -1,85 +1,54 @@
 "use client";
-
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { useBusinessContext } from "@/components/business-context";
 import { apiRequest } from "@/lib/api";
 
-type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor: number; taxRateBps: number; barcode: string | null; categoryId: string | null; isActive: boolean };
-type Category = { id: string; name: string };
-const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
+type Product = { id:string; sku:string; name:string; description:string|null; baseUnit:string; sellingPriceMinor:number; costPriceMinor:number; taxRateBps:number; barcode:string|null; barcodes:string[]; categoryId:string|null; isActive:boolean };
+type Category = { id:string; name:string; parentCategoryId:string|null; isActive:boolean };
+type Draft = { sku:string; name:string; description:string; baseUnit:string; barcodes:string; categoryId:string; price:string; cost:string; tax:string };
+const blank:Draft={sku:"",name:"",description:"",baseUnit:"each",barcodes:"",categoryId:"",price:"",cost:"",tax:"0"};
+const money=(minor:number)=>`₹${(minor/100).toFixed(2)}`;
+function parseCsv(text:string){ text=text.replace(/^\uFEFF/,"");
+ const rows:string[][]=[]; let row:string[]=[], cell="", quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i]; if(ch===`"`){if(quoted&&text[i+1]===`"`){cell+=`"`;i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell="";}else cell+=ch;}
+ row.push(cell);if(row.some(v=>v.trim()))rows.push(row);return rows;
+}
+function csvCell(value:unknown){let text=String(value??"");if(/^[=+@-]/.test(text))text=`\u0027${text}`;return `"${text.replaceAll(`"`,`""`)}"`;}
+function toMinor(value:string){const amount=Number(value);if(!Number.isFinite(amount)||amount<0||!Number.isSafeInteger(Math.round(amount*100)))throw new Error("Invalid price in CSV.");return Math.round(amount*100);}
 
-export default function ProductsPage() {
-  const { businessId, permissions } = useBusinessContext();
-  const canWrite = permissions.includes("products.write");
-  const [products, setProducts] = useState<Product[]>([]);
-  const [editingProductId, setEditingProductId] = useState<string | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [categoryId, setCategoryId] = useState("");
-  const [newCategory, setNewCategory] = useState("");
-  const [sku, setSku] = useState(""); const [name, setName] = useState(""); const [baseUnit, setBaseUnit] = useState("each");
-  const [barcode, setBarcode] = useState(""); const [price, setPrice] = useState("");
-  const [cost, setCost] = useState(""); const [tax, setTax] = useState("5");
-  const [error, setError] = useState(""); const [loading, setLoading] = useState(false);
-
-  const refresh = useCallback(async () => {
-    if (!businessId) return;
-    const [result, categoryResult] = await Promise.all([
-      apiRequest<{ products: Product[] }>("/products", { businessId }),
-      apiRequest<{ categories: Category[] }>("/product-categories", { businessId })
-    ]);
-    setProducts(result.products); setCategories(categoryResult.categories);
-  }, [businessId]);
-
-  useEffect(() => { refresh().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Unable to load products.")); }, [refresh]);
-
-  async function createProduct(event: FormEvent) {
-    event.preventDefault(); setError(""); setLoading(true);
-    try {
-      const body = {
-        sku, name, baseUnit,
-        sellingPriceMinor: Math.round(Number(price) * 100),
-        costPriceMinor: Math.round(Number(cost || "0") * 100),
-        taxRateBps: Math.round(Number(tax) * 100),
-        categoryId: categoryId || null,
-        barcode: barcode || null, isActive: true
-      };
-      if (editingProductId) {
-        await apiRequest(`/products/${editingProductId}`, { method: "PATCH", businessId, body });
-      } else {
-        await apiRequest("/products", { method: "POST", businessId, body });
-      }
-      setSku(""); setName(""); setBaseUnit("each"); setBarcode(""); setPrice(""); setCost(""); setEditingProductId(null);
-      await refresh();
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to create product."); }
-    finally { setLoading(false); }
-  }
-
-  function editProduct(product: Product) {
-    setEditingProductId(product.id); setSku(product.sku); setName(product.name); setBaseUnit(product.baseUnit);
-    setBarcode(product.barcode || ""); setPrice((product.sellingPriceMinor / 100).toFixed(2));
-    setCost((product.costPriceMinor / 100).toFixed(2)); setTax((product.taxRateBps / 100).toString());
-    setCategoryId(product.categoryId || "");
-  }
-
-  return <DashboardShell title="Products" description="Maintain the business catalogue and selling prices.">
-    <div className="module-layout">
-      {canWrite && <section className="panel form-panel"><div className="panel-heading"><div><div className="eyebrow">CATALOGUE</div><h2>{editingProductId ? "Edit product" : "Add a product"}</h2></div></div>
-        <form onSubmit={createProduct}>
-          <label className="field"><span>Product name</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Basmati Rice 1 kg" /></label>
-          <div className="form-row"><label className="field"><span>SKU</span><input required value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} placeholder="RICE-001" /></label><label className="field"><span>Barcode (optional)</span><input value={barcode} onChange={(e) => setBarcode(e.target.value)} /></label></div>
-          <label className="field"><span>Base unit</span><select value={baseUnit} onChange={(e) => setBaseUnit(e.target.value)}><option value="each">Each</option><option value="g">Gram (g)</option><option value="kg">Kilogram (kg)</option><option value="ml">Millilitre (ml)</option><option value="l">Litre (l)</option><option value="pack">Pack</option><option value="box">Box</option><option value="metre">Metre</option></select></label>
-          <label className="field"><span>Category</span><select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">Uncategorized</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
-          <div className="category-create"><input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="New category name" /><button type="button" className="secondary-button" disabled={!newCategory.trim() || loading} onClick={async () => { setError(""); try { const result = await apiRequest<{ category: Category }>("/product-categories", { method: "POST", businessId, body: { name: newCategory } }); setCategoryId(result.category.id); setNewCategory(""); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Unable to create category."); } }}>Add category</button></div>
-          <div className="form-row"><label className="field"><span>Selling price (₹)</span><input type="number" min="0" step="0.01" required value={price} onChange={(e) => setPrice(e.target.value)} /></label><label className="field"><span>Cost price (₹)</span><input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} /></label></div>
-          <label className="field"><span>Tax rate (%)</span><input type="number" min="0" max="100" step="0.01" value={tax} onChange={(e) => setTax(e.target.value)} /></label>
-          {error && <div className="inline-error">{error}</div>}
-          <div className="form-row"><button className="primary-button" disabled={loading}>{loading ? "Saving…" : editingProductId ? "Save changes" : "Add product"}</button>{editingProductId && <button type="button" className="secondary-button" onClick={() => { setEditingProductId(null); setSku(""); setName(""); setBaseUnit("each"); setBarcode(""); setPrice(""); setCost(""); }}>Cancel</button>}</div>
-        </form>
-      </section>}
-      <section className="panel"><div className="panel-heading"><div><div className="eyebrow">BUSINESS CATALOGUE</div><h2>Products <span className="count-chip">{products.length}</span></h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>
-        {products.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Barcode</th><th>Price</th><th>Tax</th>{canWrite && <th></th>}</tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>{product.baseUnit}</small></td><td>{product.sku}</td><td>{product.barcode || "—"}</td><td>{money(product.sellingPriceMinor)}</td><td>{(product.taxRateBps / 100).toFixed(2)}%</td>{canWrite && <td><button className="link-button" onClick={() => editProduct(product)}>Edit</button></td>}</tr>)}</tbody></table></div> : <div className="empty-state"><h3>No products yet</h3><p>Add the first catalogue item to begin setting up inventory and checkout.</p></div>}
-      </section>
-    </div>
-  </DashboardShell>;
+export default function ProductsPage(){
+ const {businessId,permissions}=useBusinessContext(); const canWrite=permissions.includes("products.write");
+ const [products,setProducts]=useState<Product[]>([]),[categories,setCategories]=useState<Category[]>([]);
+ const [draft,setDraft]=useState<Draft>(blank),[editing,setEditing]=useState<string|null>(null),[categoryEditing,setCategoryEditing]=useState<string|null>(null);
+ const [categoryName,setCategoryName]=useState(""),[categoryParent,setCategoryParent]=useState(""),[categoryFilter,setCategoryFilter]=useState(""),[search,setSearch]=useState(""),[includeInactive,setIncludeInactive]=useState(false);
+ const [loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[importSummary,setImportSummary]=useState("");
+ const refresh=useCallback(async()=>{if(!businessId)return;setLoading(true);try{const [p,c]=await Promise.all([apiRequest<{products:Product[]}>(`/products?includeInactive=${includeInactive}&limit=500${categoryFilter?`&categoryId=${encodeURIComponent(categoryFilter)}`:""}`,{businessId}),apiRequest<{categories:Category[]}>(`/product-categories?includeInactive=true`,{businessId})]);setProducts(p.products);setCategories(c.categories);}finally{setLoading(false);}},[businessId,includeInactive,categoryFilter]);
+ useEffect(()=>{refresh().catch(e=>setError(e instanceof Error?e.message:"Unable to load catalogue."));},[refresh]);
+ const visible=useMemo(()=>products.filter(p=>{const q=search.trim().toLowerCase();return !q||[p.name,p.sku,...p.barcodes].some(v=>v?.toLowerCase().includes(q));}),[products,search]);
+ function resetProduct(){setEditing(null);setDraft(blank);}
+ function editProduct(p:Product){setEditing(p.id);setDraft({sku:p.sku,name:p.name,description:p.description??"",baseUnit:p.baseUnit,barcodes:(p.barcodes??(p.barcode?[p.barcode]:[])).join("\n"),categoryId:p.categoryId??"",price:(p.sellingPriceMinor/100).toFixed(2),cost:(p.costPriceMinor/100).toFixed(2),tax:(p.taxRateBps/100).toString()});setError("");setNotice("");}
+ async function saveProduct(e:FormEvent){e.preventDefault();if(!businessId)return;setLoading(true);setError("");setNotice("");try{const barcodes=[...new Set(draft.barcodes.split(/[\n,;|]/).map(x=>x.trim()).filter(Boolean))];const body={sku:draft.sku.trim().toUpperCase(),name:draft.name.trim(),description:draft.description.trim()||null,baseUnit:draft.baseUnit,sellingPriceMinor:toMinor(draft.price),costPriceMinor:toMinor(draft.cost||"0"),taxRateBps:Math.round(Number(draft.tax||"0")*100),categoryId:draft.categoryId||null,barcodes};if(!Number.isFinite(body.taxRateBps)||body.taxRateBps<0||body.taxRateBps>10000)throw new Error("Tax rate must be between 0 and 100%.");if(editing)await apiRequest(`/products/${editing}`,{method:"PATCH",businessId,body});else await apiRequest("/products",{method:"POST",businessId,body});resetProduct();setNotice(editing?"Product updated.":"Product created.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to save product.");}finally{setLoading(false);}}
+ async function toggleProduct(p:Product){if(!businessId)return;setError("");try{const barcodes=p.barcodes??(p.barcode?[p.barcode]:[]);await apiRequest(`/products/${p.id}`,{method:"PATCH",businessId,body:{sku:p.sku,name:p.name,description:p.description,baseUnit:p.baseUnit,sellingPriceMinor:p.sellingPriceMinor,costPriceMinor:p.costPriceMinor,taxRateBps:p.taxRateBps,categoryId:p.categoryId,barcodes,isActive:!p.isActive}});setNotice(p.isActive?"Product deactivated.":"Product activated.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to change product status.");}}
+ async function saveCategory(e:FormEvent){e.preventDefault();if(!businessId)return;setError("");try{if(categoryEditing)await apiRequest(`/product-categories/${categoryEditing}`,{method:"PATCH",businessId,body:{name:categoryName.trim(),parentCategoryId:categoryParent||null}});else await apiRequest("/product-categories",{method:"POST",businessId,body:{name:categoryName.trim(),parentCategoryId:categoryParent||null}});setCategoryName("");setCategoryParent("");setCategoryEditing(null);setNotice(categoryEditing?"Category updated.":"Category created.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to save category.");}}
+ async function toggleCategory(c:Category){if(!businessId)return;setError("");try{await apiRequest(`/product-categories/${c.id}`,{method:"PATCH",businessId,body:{isActive:!c.isActive}});setNotice(c.isActive?"Category deactivated.":"Category activated.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to update category.");}}
+ function exportCsv(){const rows=[["sku","name","description","baseUnit","sellingPrice","costPrice","taxRate","categoryName","barcodes","active"],...visible.map(p=>[p.sku,p.name,p.description??"",p.baseUnit,(p.sellingPriceMinor/100).toFixed(2),(p.costPriceMinor/100).toFixed(2),(p.taxRateBps/100).toFixed(2),categories.find(c=>c.id===p.categoryId)?.name??"",p.barcodes.join("|"),p.isActive?"true":"false"])];const content=rows.map(row=>row.map(csvCell).join(",")).join("\r\n");const url=URL.createObjectURL(new Blob([content],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="product-catalogue.csv";a.click();URL.revokeObjectURL(url);}
+ async function importCsv(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value="";if(!file||!businessId)return;setLoading(true);setError("");setImportSummary("");try{const rows=parseCsv(await file.text());if(rows.length<2)throw new Error("CSV must contain a header and at least one product.");const headers=rows[0].map(h=>h.trim().toLowerCase());const col=(row:string[],key:string)=>row[headers.indexOf(key)]??"";const categoryByName=new Map(categories.map(c=>[c.name.toLowerCase(),c.id]));const items=rows.slice(1).map((row,index)=>{const categoryName=col(row,"categoryname").trim();const categoryId=categoryName?categoryByName.get(categoryName.toLowerCase()):null;if(categoryName&&!categoryId)throw new Error(`CSV row ${index+2}: category "${categoryName}" was not found.`);return {sku:col(row,"sku"),name:col(row,"name"),description:col(row,"description")||null,baseUnit:col(row,"baseunit")||"each",sellingPriceMinor:toMinor(col(row,"sellingprice")),costPriceMinor:toMinor(col(row,"costprice")||"0"),taxRateBps:Math.round(Number(col(row,"taxrate")||"0")*100),categoryId:categoryId??null,barcodes:col(row,"barcodes").split(/[|;]/).map(x=>x.trim()).filter(Boolean)};});let imported=0,failed=0;for(let i=0;i<items.length;i+=200){const result=await apiRequest<{imported:number;failed:number;results:{row:number;status:string;message?:string}[]}>(`/products/import`,{method:"POST",businessId,body:{items:items.slice(i,i+200)}});imported+=result.imported;failed+=result.failed;setImportSummary(`${imported} imported · ${failed} failed`);if(result.failed){setError(result.results.filter(x=>x.status==="error").slice(0,5).map(x=>`Row ${x.row}: ${x.message}`).join(" | "));}}setImportSummary(`${imported} imported · ${failed} failed`);await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to import CSV.");}finally{setLoading(false);}}
+ return <DashboardShell title="Product & catalogue" description="Manage product identity, categories, barcodes, prices and tax settings.">
+  <div className="catalogue-toolbar"><input aria-label="Search catalogue" placeholder="Search product, SKU or barcode…" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Filter category" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">All categories</option>{categories.filter(c=>c.isActive).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><label className="checkbox-field"><input type="checkbox" checked={includeInactive} onChange={e=>setIncludeInactive(e.target.checked)}/> Include inactive</label><button className="secondary-button" onClick={exportCsv}>Export CSV</button>{canWrite&&<label className="secondary-button file-button">Import CSV<input type="file" accept=".csv,text/csv" onChange={importCsv}/></label>}</div>
+  {canWrite&&<div className="module-layout catalogue-layout"><section className="panel form-panel"><div className="panel-heading"><div><div className="eyebrow">PRODUCT MASTER</div><h2>{editing?"Edit product":"Add product"}</h2></div></div><form onSubmit={saveProduct}>
+   <label className="field"><span>Product name</span><input required maxLength={180} value={draft.name} onChange={e=>setDraft(v=>({...v,name:e.target.value}))}/></label>
+   <div className="form-row"><label className="field"><span>SKU</span><input required maxLength={80} value={draft.sku} onChange={e=>setDraft(v=>({...v,sku:e.target.value.toUpperCase()}))}/></label><label className="field"><span>Base unit</span><select value={draft.baseUnit} onChange={e=>setDraft(v=>({...v,baseUnit:e.target.value}))}>{["each","g","kg","ml","l","pack","box","metre"].map(u=><option key={u} value={u}>{u}</option>)}</select></label></div>
+   <label className="field"><span>Barcode(s) — one per line</span><textarea rows={3} value={draft.barcodes} onChange={e=>setDraft(v=>({...v,barcodes:e.target.value}))} placeholder="8901234567890"/></label>
+   <label className="field"><span>Category</span><select value={draft.categoryId} onChange={e=>setDraft(v=>({...v,categoryId:e.target.value}))}><option value="">Uncategorized</option>{categories.filter(c=>c.isActive).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+   <div className="form-row"><label className="field"><span>Selling price (₹)</span><input required type="number" min="0" step="0.01" value={draft.price} onChange={e=>setDraft(v=>({...v,price:e.target.value}))}/></label><label className="field"><span>Cost price (₹)</span><input type="number" min="0" step="0.01" value={draft.cost} onChange={e=>setDraft(v=>({...v,cost:e.target.value}))}/></label></div>
+   <div className="form-row"><label className="field"><span>Tax rate (%)</span><input type="number" min="0" max="100" step="0.01" value={draft.tax} onChange={e=>setDraft(v=>({...v,tax:e.target.value}))}/></label><label className="field"><span>Description</span><input maxLength={1000} value={draft.description} onChange={e=>setDraft(v=>({...v,description:e.target.value}))}/></label></div>
+   <div className="form-actions"><button className="primary-button" disabled={loading}>{loading?"Saving…":editing?"Save product":"Create product"}</button>{editing&&<button type="button" className="secondary-button" onClick={resetProduct}>Cancel</button>}</div>
+  </form></section>
+  <section className="panel category-panel"><div className="panel-heading"><div><div className="eyebrow">TAXONOMY</div><h2>Categories</h2></div></div><form className="category-form" onSubmit={saveCategory}><input required maxLength={100} value={categoryName} onChange={e=>setCategoryName(e.target.value)} placeholder="Category name"/><select value={categoryParent} onChange={e=>setCategoryParent(e.target.value)}><option value="">Top-level category</option>{categories.filter(c=>c.isActive&&c.id!==categoryEditing).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select><button className="secondary-button">{categoryEditing?"Save":"Add"}</button></form><div className="category-list">{categories.map(c=><div className="category-row" key={c.id}><span>{c.name}{!c.isActive&&<small>Inactive</small>}</span><div><button className="link-button" onClick={()=>{setCategoryEditing(c.id);setCategoryName(c.name);setCategoryParent(c.parentCategoryId??"");}}>Edit</button><button className="link-button" onClick={()=>void toggleCategory(c)}>{c.isActive?"Deactivate":"Activate"}</button></div></div>)}</div></section></div>}
+  <section className="panel catalogue-list"><div className="panel-heading"><div><div className="eyebrow">BUSINESS CATALOGUE</div><h2>Products <span className="count-chip">{visible.length}</span></h2></div><button className="secondary-button" onClick={()=>refresh().catch(e=>setError(e.message))}>Refresh</button></div>
+   {loading?<p className="muted">Loading catalogue…</p>:visible.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Barcode(s)</th><th>Category</th><th>Cost</th><th>Selling</th><th>Tax</th>{canWrite&&<th>Status / actions</th>}</tr></thead><tbody>{visible.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.baseUnit}</small></td><td>{p.sku}</td><td>{p.barcodes.join(", ")||"—"}</td><td>{categories.find(c=>c.id===p.categoryId)?.name??"—"}</td><td>{money(p.costPriceMinor)}</td><td>{money(p.sellingPriceMinor)}</td><td>{(p.taxRateBps/100).toFixed(2)}%</td>{canWrite&&<td><button className="link-button" onClick={()=>editProduct(p)}>Edit</button><button className="link-button" onClick={()=>void toggleProduct(p)}>{p.isActive?"Deactivate":"Activate"}</button></td>}</tr>)}</tbody></table></div>:<div className="empty-state"><h3>No products found</h3><p>Create a product or change the current filters.</p></div>}
+  </section>
+  {error&&<div className="inline-error" role="alert">{error}</div>}{notice&&<div className="inline-success" role="status">{notice}</div>}{importSummary&&<p className="muted" role="status">CSV import: {importSummary}</p>}
+ </DashboardShell>;
 }

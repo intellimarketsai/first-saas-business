@@ -1481,7 +1481,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
   app.post<{Body:{supplierId:string;idempotencyKey:string;expectedDeliveryDate?:string|null;notes?:string|null;items:Array<{productId:string;quantityMicros:number;unitCostMinor:number}>}}>("/purchasing/orders",{
     schema:{body:{type:"object",additionalProperties:false,required:["supplierId","idempotencyKey","items"],properties:{
-      supplierId:{type:"string",minLength:1},idempotencyKey:{type:"string",minLength:1,maxLength:160},expectedDeliveryDate:{type:["string","null"],pattern:"^\\\\d{4}-\\\\d{2}-\\\\d{2}$"},notes:{type:["string","null"],maxLength:1000},
+      supplierId:{type:"string",minLength:1},idempotencyKey:{type:"string",minLength:1,maxLength:160},expectedDeliveryDate:{type:["string","null"],pattern:"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},notes:{type:["string","null"],maxLength:1000},
       items:{type:"array",minItems:1,maxItems:100,items:{type:"object",additionalProperties:false,required:["productId","quantityMicros","unitCostMinor"],properties:{productId:{type:"string",minLength:1},quantityMicros:{type:"integer",minimum:1},unitCostMinor:{type:"integer",minimum:0}}}}
     }}}
   },async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const result=await createPurchaseOrder(database.db,context,request.body);return reply.code(result.replayed?200:201).send(result);}catch(error){return sendDomainError(reply,error);}});

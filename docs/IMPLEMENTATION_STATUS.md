@@ -36,6 +36,7 @@
 - Atomic inter-store stock transfers: both stores must be active and accessible to the actor; paired transfer-out/transfer-in ledger entries, source/destination balance updates and audit event commit together. Transfer retries are idempotent and mismatched key reuse is rejected.
 - Per-store low-stock monitoring with configurable reorder point and suggested replenishment quantity; zero-stock products are included once a reorder rule exists. Reorder-rule changes are permission-gated and audited.
 - Atomic POS checkout using catalogue prices, per-line discounts/tax, split payment allocations, store-scoped receipt numbering and idempotent requests.
+- Cash tender records the amount received separately from the amount applied to the sale; change due is calculated from the difference and is excluded from cash drawer sales/revenue. Non-cash methods cannot submit cash-received values; cash received cannot be less than the cash allocation.
 - Sale history and receipt detail HTTP routes.
 - Atomic partial sale returns with cumulative return-quantity limits, prorated original line values, refund allocations and optional restocking.
 - Full-sale void workflow with manager-only permission, full-value refund allocations matching original tender methods/amounts, complete stock reversal, unique void record/number and audit event; sales remain immutable.
@@ -60,6 +61,7 @@
 - Isolated libSQL test database helper that applies all SQL migrations in order.
 - Supabase email/password signup and login screens, verified-account onboarding and business/store selection.
 - Authenticated Next.js workspace with product catalogue, barcode-first POS, current stock availability display, split-tender payment entry, in-page idempotent checkout retries, customer directory, team access, inventory, purchasing, sales/returns/voids, store operations and expense screens.
+- POS supports barcode-first scanning, customer association, stock-aware cart entry, split tender, server-authoritative pricing/tax, idempotent retry and printable receipts with cash received/change. Cash received is persisted with the tender allocation.
 - POS remains online-only until terminal-scoped stock allocation and offline sync are implemented; see ADR-0004.
 - A no-API fictional supermarket demo in `demo/`, which remains separate and must stay intact.
 

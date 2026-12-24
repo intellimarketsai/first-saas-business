@@ -34,7 +34,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
   idempotencyKey: string;
   customerId?: string | null;
   items: Array<{ productId: string; quantityMicros: number; discountMinor?: number }>;
-  payments: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+  payments: Array<{ method: string; amountMinor: number; cashReceivedMinor?: number; reference?: string | null }>;
 }) {
   assertPermission(context, "pos.sell");
   const storeId = context.storeId;
@@ -69,8 +69,14 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     if (!Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0) {
       throw new SaleValidationError("Payment amounts must be positive integer paise.");
     }
+    const cashReceivedMinor = payment.cashReceivedMinor ?? payment.amountMinor;
+    if (payment.method === "cash") {
+      if (!Number.isSafeInteger(cashReceivedMinor) || cashReceivedMinor < payment.amountMinor) throw new SaleValidationError("Cash received must be at least the cash amount allocated to this sale.");
+    } else if (payment.cashReceivedMinor !== undefined) {
+      throw new SaleValidationError("Cash received can only be supplied for a cash payment.");
+    }
     const reference = payment.reference?.trim() || null;
-    return { method: payment.method, amountMinor: payment.amountMinor, reference };
+    return { method: payment.method, amountMinor: payment.amountMinor, cashReceivedMinor: payment.method === "cash" ? cashReceivedMinor : null, reference };
   });
   const customerId = input.customerId?.trim() || null;
   const fingerprint = createHash("sha256").update(JSON.stringify({
@@ -185,7 +191,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     await tx.insert(saleItems).values(pricedItems.map((item) => ({ ...item, saleId })));
     await tx.insert(salePayments).values(normalizedPayments.map((payment) => ({
       id: randomUUID(), businessId: context.businessId, storeId, saleId,
-      method: payment.method as any, amountMinor: payment.amountMinor, reference: payment.reference
+      method: payment.method as any, amountMinor: payment.amountMinor, cashReceivedMinor: payment.cashReceivedMinor, reference: payment.reference
     })));
     const cashPaidMinor = normalizedPayments
       .filter((payment) => payment.method === "cash")

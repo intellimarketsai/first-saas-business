@@ -8,12 +8,12 @@ import { apiRequest } from "@/lib/api";
 type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; taxRateBps: number; isActive: boolean };
 type Customer = { id: string; name: string; phone: string | null };
 type CartLine = { product: Product; quantityMicros: number };
-type PaymentLine = { method: string; amountMinor: number };
+type PaymentLine = { method: string; amountMinor: number; cashReceivedMinor?: number };
 type InventoryBalance = { productId: string; quantityMicros: number };
 type ReceiptData = {
   sale: { receiptNumber: string; createdAt: string | number; subtotalMinor: number; discountMinor: number; taxMinor: number; totalMinor: number };
   items: Array<{ productNameSnapshot: string; productSkuSnapshot: string; quantityMicros: number; unitPriceMinor: number; discountMinor: number; taxMinor: number; lineTotalMinor: number }>;
-  payments: Array<{ method: string; amountMinor: number }>;
+  payments: Array<{ method: string; amountMinor: number; cashReceivedMinor: number | null }>;
 };
 const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
@@ -28,7 +28,7 @@ export default function PosPage() {
   const [selectedProduct, setSelectedProduct] = useState("");
   const [qty, setQty] = useState("1");
   const [barcode, setBarcode] = useState("");
-  const [payments, setPayments] = useState<PaymentLine[]>([{ method: "cash", amountMinor: 0 }]);
+  const [payments, setPayments] = useState<PaymentLine[]>([{ method: "cash", amountMinor: 0, cashReceivedMinor: 0 }]);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
@@ -76,7 +76,7 @@ export default function PosPage() {
   const paymentTotal = useMemo(() => payments.reduce((sum, payment) => sum + payment.amountMinor, 0), [payments]);
   const paymentDifference = total - paymentTotal;
   useEffect(() => {
-    if (payments.length === 1) setPayments((current) => current.length === 1 ? [{ ...current[0], amountMinor: total }] : current);
+    if (payments.length === 1) setPayments((current) => current.length === 1 ? [{ ...current[0], amountMinor: total, cashReceivedMinor: current[0].method === "cash" ? total : undefined }] : current);
   }, [total, payments.length]);
 
   async function scanBarcode(event: FormEvent) {
@@ -129,13 +129,13 @@ export default function PosPage() {
         body: {
           idempotencyKey, customerId: customerId || null,
           items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros })),
-          payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor }))
+          payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor, ...(payment.method === "cash" ? { cashReceivedMinor: payment.cashReceivedMinor ?? payment.amountMinor } : {}) }))
         }
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
       setReceiptData(result);
       setCheckoutKey(null);
-      setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0 }]);
+      setCart([]); setCustomerId(""); setPayments([{ method: "cash", amountMinor: 0, cashReceivedMinor: 0 }]);
       try { await refresh(); } catch { setError("Sale recorded, but stock could not be refreshed. Reload before the next checkout."); }
     } catch (reason) { setError((reason instanceof Error ? reason.message : "Checkout failed.") + " Retry this same checkout to safely resolve an uncertain response; the same idempotency key will be reused."); }
     finally { setLoading(false); }
@@ -155,12 +155,14 @@ export default function PosPage() {
             {payments.length > 1 && <button type="button" className="icon-button" aria-label="Remove payment" onClick={() => setPayments((current) => current.filter((_, i) => i !== index))}>×</button>}
           </div>)}
           <button type="button" className="secondary-button" disabled={payments.length >= 5} onClick={() => setPayments((current) => [...current, { method: "upi", amountMinor: 0 }])}>Add payment method</button>
+          {payments.some((payment) => payment.method === "cash") && <label className="field"><span>Cash received (₹)</span><input type="number" min="0" step="0.01" value={((payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) / 100).toFixed(2)} onChange={(e) => { const value = Number(e.target.value); const cashReceivedMinor = Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : 0; setPayments((current) => current.map((row) => row.method === "cash" ? { ...row, cashReceivedMinor } : row)); }} /></label>}
+          {payments.some((payment) => payment.method === "cash") && <div className="receipt-meta"><span>Change due</span><strong>{money(Math.max(0, (payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) - (payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0)))}</strong></div>}
         </div>
         <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt} <button type="button" className="secondary-button" onClick={() => window.print()}>Print receipt</button></div>}
-        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0)} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
-        <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payments must add up exactly to the sale total. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
+        <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payment allocations must add up exactly to the sale total. Cash received is recorded separately from the cash amount applied to the bill; change is not counted as store revenue. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>
     </div>
     {receiptData && <div className="print-receipt">
@@ -179,6 +181,7 @@ export default function PosPage() {
       <hr />
       <strong>Payment</strong>
       {receiptData.payments.map((payment, index) => <div className="receipt-meta" key={index}><span>{payment.method.replace("_", " ").toUpperCase()}</span><span>{money(payment.amountMinor)}</span></div>)}
+      {receiptData.payments.some((payment) => payment.method === "cash" && payment.cashReceivedMinor !== null) && <><div className="receipt-meta"><span>Cash received</span><span>{money(receiptData.payments.filter((payment) => payment.method === "cash").reduce((sum, payment) => sum + (payment.cashReceivedMinor ?? payment.amountMinor), 0))}</span></div><div className="receipt-meta"><span>Change</span><span>{money(receiptData.payments.filter((payment) => payment.method === "cash").reduce((sum, payment) => sum + (payment.cashReceivedMinor ?? payment.amountMinor) - payment.amountMinor, 0))}</span></div></>}
       <footer>Thank you for shopping with us.</footer>
     </div>}
   </DashboardShell>;

@@ -334,6 +334,7 @@ export const salePayments = sqliteTable("sale_payments", {
   saleId: text("sale_id").notNull(),
   method: text("method", { enum: ["cash", "upi", "card", "bank_transfer", "other"] }).notNull(),
   amountMinor: integer("amount_minor").notNull(),
+  cashReceivedMinor: integer("cash_received_minor"),
   reference: text("reference"),
   createdAt: createdAt()
 }, (table) => [

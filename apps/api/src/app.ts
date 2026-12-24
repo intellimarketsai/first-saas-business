@@ -581,7 +581,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     Body: {
       idempotencyKey: string; customerId?: string | null;
       items: Array<{ productId: string; quantityMicros: number; discountMinor?: number }>;
-      payments: Array<{ method: string; amountMinor: number; reference?: string | null }>;
+      payments: Array<{ method: string; amountMinor: number; cashReceivedMinor?: number; reference?: string | null }>;
     };
   }>("/sales", {
     schema: {
@@ -611,6 +611,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
               properties: {
                 method: { type: "string", enum: ["cash", "upi", "card", "bank_transfer", "other"] },
                 amountMinor: { type: "integer", minimum: 1 },
+                cashReceivedMinor: { type: "integer", minimum: 1 },
                 reference: { type: ["string", "null"], maxLength: 160 }
               }
             }

@@ -53,7 +53,7 @@ test("checkout prices from the catalogue and atomically records payment and stoc
       customerId: customer.customer.id,
       items: [{ productId: product.id, quantityMicros: 2_000_000, discountMinor: 1000 }],
       payments: [
-        { method: "cash", amountMinor: 5000 },
+        { method: "cash", amountMinor: 5000, cashReceivedMinor: 6000 },
         { method: "upi", amountMinor: 7600, reference: "UPI-TEST-001" }
       ]
     };
@@ -68,6 +68,8 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.match(result.sale.receiptNumber, /^S-\d{8}$/);
     assert.equal(result.items[0].productNameSnapshot, "Rice 1 kg");
     assert.equal(result.payments.length, 2);
+    assert.equal(result.payments[0].cashReceivedMinor, 6000);
+    assert.equal(result.payments[1].cashReceivedMinor, null);
     assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 15000);
     assert.equal((await listSales(db, context)).length, 1);
     const receipt = await getSale(db, context, result.sale.id);
@@ -93,6 +95,8 @@ test("checkout prices from the catalogue and atomically records payment and stoc
       productNameSnapshot: product.name, quantityMicros: 1, unitPriceMinor: 1,
       discountMinor: 0, taxRateBps: 0, taxMinor: 0, lineTotalMinor: 1, unitCostMinor: 0
     }));
+
+    await assert.rejects(createSale(db, context, { ...saleInput, idempotencyKey: `short-cash-${suffix}`, payments: [{ method: "cash", amountMinor: 12600, cashReceivedMinor: 12599 }] }));
 
     const replay = await createSale(db, context, saleInput);
     assert.equal(replay.replayed, true);

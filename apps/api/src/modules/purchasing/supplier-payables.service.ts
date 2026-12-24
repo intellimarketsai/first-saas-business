@@ -6,7 +6,7 @@ import {
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
-import { postJournalEntryInTransaction } from "../../finance/accounting.service.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 import {
   findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError
 } from "../operations/store-day.service.js";

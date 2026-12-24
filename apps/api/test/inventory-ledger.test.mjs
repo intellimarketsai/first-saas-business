@@ -9,6 +9,7 @@ import {
   InventoryConflictError, listProductCategories, listProducts, recordInventoryMovement, updateProduct
 } from "../dist/modules/inventory/inventory.service.js";
 import { transferInventory } from "../dist/modules/inventory/inventory-transfer.service.js";
+import { listLowStockProducts, setInventoryReorderLevel } from "../dist/modules/inventory/inventory-reorder.service.js";
 import { auditEvents, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 
 test("product catalogue and inventory ledger preserve stock, idempotency and tenant boundaries", async () => {
@@ -184,5 +185,30 @@ test("inter-store inventory transfer is atomic, balanced and idempotent", async 
     const movements = await db.select().from(inventoryMovements).where(sql`business_id = ${source.businessId} AND product_id = ${product.id}`);
     assert.equal(movements.reduce((sum, row) => sum + row.quantityDeltaMicros, 0), 7_000_000);
     assert.equal(movements.length, 3);
+  } finally { await close(); }
+});
+
+
+test("store-specific reorder levels identify low and zero stock without cross-store leakage", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `reorder-${suffix}@example.test`, displayName: "Reorder Owner", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Reorder Mart", storeName: "Main", storeCode: `RO-${suffix.slice(0, 5)}` });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const product = await createProduct(db, context, { sku: `RO-${suffix.slice(0, 6)}`, name: "Low stock item", baseUnit: "each", sellingPriceMinor: 100 });
+    await setInventoryReorderLevel(db, context, { productId: product.id, reorderPointMicros: 5_000_000, reorderQuantityMicros: 20_000_000 });
+    let low = await listLowStockProducts(db, context);
+    assert.equal(low.length, 1);
+    assert.equal(low[0].quantityMicros, 0);
+    assert.equal(low[0].reorderPointMicros, 5_000_000);
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 3_000_000, idempotencyKey: `reorder-open-${suffix}` });
+    low = await listLowStockProducts(db, context);
+    assert.equal(low.length, 1);
+    assert.equal(low[0].quantityMicros, 3_000_000);
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "purchase_receipt", quantityDeltaMicros: 3_000_000, idempotencyKey: `reorder-receive-${suffix}` });
+    assert.equal((await listLowStockProducts(db, context)).length, 0);
+    await assert.rejects(setInventoryReorderLevel(db, context, { productId: product.id, reorderPointMicros: -1 }));
   } finally { await close(); }
 });

@@ -687,10 +687,27 @@ export const supplierInvoicePayments = sqliteTable("supplier_invoice_payments", 
   index("supplier_invoice_payments_invoice_idx").on(table.businessId, table.storeId, table.supplierInvoiceId)
 ]);
 
+export const inventoryReorderLevels = sqliteTable("inventory_reorder_levels", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  productId: text("product_id").notNull(),
+  reorderPointMicros: integer("reorder_point_micros").notNull(),
+  reorderQuantityMicros: integer("reorder_quantity_micros").notNull().default(0),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("inventory_reorder_levels_business_store_product_unique").on(table.businessId, table.storeId, table.productId),
+  foreignKey({ name: "inventory_reorder_levels_store_fk", columns: [table.businessId, table.storeId], foreignColumns: [stores.businessId, stores.id] }).onDelete("cascade"),
+  foreignKey({ name: "inventory_reorder_levels_product_fk", columns: [table.businessId, table.productId], foreignColumns: [products.businessId, products.id] }).onDelete("cascade"),
+  index("inventory_reorder_levels_store_idx").on(table.businessId, table.storeId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
-  products, productBarcodes, inventoryMovements, inventoryBalances,
+  products, productBarcodes, inventoryMovements, inventoryBalances, inventoryReorderLevels,
   storeCounters, sales, saleItems, salePayments,
   suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,

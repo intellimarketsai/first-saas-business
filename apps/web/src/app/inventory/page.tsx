@@ -9,6 +9,7 @@ type Product = { id: string; name: string; sku: string; baseUnit: string };
 type Balance = { productId: string; quantityMicros: number; updatedAt: number };
 type Movement = { id: string; productId: string; movementType: string; quantityDeltaMicros: number; unitCostMinor: number | null; createdAt: number };
 type Store = { id: string; name: string; code: string };
+type LowStockProduct = { productId: string; sku: string; name: string; baseUnit: string; quantityMicros: number; reorderPointMicros: number; reorderQuantityMicros: number };
 const quantity = (micros: number) => (micros / 1_000_000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export default function InventoryPage() {
@@ -18,6 +19,11 @@ export default function InventoryPage() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
+  const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
+  const [reorderProductId, setReorderProductId] = useState("");
+  const [reorderPoint, setReorderPoint] = useState("");
+  const [reorderQuantity, setReorderQuantity] = useState("");
+  const [savingReorder, setSavingReorder] = useState(false);
   const [transferProductId, setTransferProductId] = useState("");
   const [destinationStoreId, setDestinationStoreId] = useState("");
   const [transferQty, setTransferQty] = useState("");
@@ -34,18 +40,28 @@ export default function InventoryPage() {
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
-    const [productResult, balanceResult, movementResult, storeResult] = await Promise.all([
+    const [productResult, balanceResult, movementResult, storeResult, lowStockResult] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ balances: Balance[] }>("/inventory/balances", { businessId, storeId }),
       apiRequest<{ movements: Movement[] }>("/inventory/movements", { businessId, storeId }),
-      apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`, { businessId })
+      apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`, { businessId }),
+      apiRequest<{ products: LowStockProduct[] }>("/inventory/low-stock", { businessId, storeId })
     ]);
-    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements); setStores(storeResult.stores.filter((store) => store.id !== storeId));
+    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements); setStores(storeResult.stores.filter((store) => store.id !== storeId)); setLowStock(lowStockResult.products);
     if (!productId && productResult.products[0]) setProductId(productResult.products[0].id);
   }, [businessId, storeId, productId]);
 
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load inventory.")); }, [refresh]);
   const names = new Map(products.map((product) => [product.id, product.name]));
+
+  async function saveReorderLevel(event: FormEvent) {
+    event.preventDefault(); setError(""); setSavingReorder(true);
+    try {
+      await apiRequest("/inventory/reorder-levels", { method: "PUT", businessId, storeId, body: { productId: reorderProductId, reorderPointMicros: Math.round(Number(reorderPoint) * 1_000_000), reorderQuantityMicros: Math.round(Number(reorderQuantity || "0") * 1_000_000) } });
+      setReorderPoint(""); setReorderQuantity(""); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save reorder level."); }
+    finally { setSavingReorder(false); }
+  }
 
   async function recordTransfer(event: FormEvent) {
     event.preventDefault(); setError(""); setTransferring(true);
@@ -96,7 +112,16 @@ export default function InventoryPage() {
       <p className="muted">Both store balances and paired stock-ledger entries update in one transaction. Transfers cannot create negative source stock.</p>
     </form></section>}
     
-    <div className="metric-grid"><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
+    <div className="metric-grid"><div className="metric-card"><span>Low-stock alerts</span><strong>{lowStock.length}</strong></div><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
+    {canAdjust && <section className="panel"><div className="eyebrow">REPLENISHMENT CONTROL</div><h2>Set low-stock threshold</h2><form onSubmit={saveReorderLevel}>
+      <label className="field"><span>Product</span><select required value={reorderProductId} onChange={(e) => setReorderProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+      <label className="field"><span>Alert when stock is at or below</span><input type="number" min="0" step="0.001" required value={reorderPoint} onChange={(e) => setReorderPoint(e.target.value)} /></label>
+      <label className="field"><span>Suggested reorder quantity</span><input type="number" min="0" step="0.001" value={reorderQuantity} onChange={(e) => setReorderQuantity(e.target.value)} /></label>
+      <button className="primary-button" disabled={savingReorder || !reorderProductId}>{savingReorder ? "Saving…" : "Save reorder rule"}</button>
+    </form></section>}
+    <section className="panel"><div className="panel-heading"><div><div className="eyebrow">LOW-STOCK ALERTS</div><h2>Replenishment required</h2></div></div>
+      {lowStock.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>On hand</th><th>Alert threshold</th><th>Suggested order</th></tr></thead><tbody>{lowStock.map((item) => <tr key={item.productId}><td><strong>{item.name}</strong><div>{item.sku}</div></td><td className="negative-value">{quantity(item.quantityMicros)} {item.baseUnit}</td><td>{quantity(item.reorderPointMicros)} {item.baseUnit}</td><td>{quantity(item.reorderQuantityMicros)} {item.baseUnit}</td></tr>)}</tbody></table></div> : <div className="empty-state"><p>No products are below their configured reorder thresholds.</p></div>}
+    </section>
     <section className="panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT STOCK</div><h2>Stock balances</h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>
       {balances.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>On hand</th><th>Last updated</th></tr></thead><tbody>{balances.map((balance) => { const product = products.find((p) => p.id === balance.productId); return <tr key={balance.productId}><td><strong>{names.get(balance.productId) || balance.productId}</strong></td><td>{product?.sku || "—"}</td><td>{quantity(balance.quantityMicros)} {product?.baseUnit || ""}</td><td>{new Date(balance.updatedAt).toLocaleString()}</td></tr>; })}</tbody></table></div> : <div className="empty-state"><h3>No stock balances</h3><p>Receive stock from a supplier or record an opening stock movement.</p></div>}
     </section>

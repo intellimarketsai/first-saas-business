@@ -18,6 +18,7 @@ import {
   recordInventoryMovement, updateProduct
 } from "./modules/inventory/inventory.service.js";
 import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
+import { listLowStockProducts, setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";
 import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 import {
   createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
@@ -103,7 +104,7 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof InventoryTransferValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
     return reply.code(400).send({ error: error.message });
   }
   if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError) {
@@ -319,6 +320,33 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     } catch (error) {
       return sendDomainError(reply, error);
     }
+  });
+
+  app.get("/inventory/low-stock", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { products: await listLowStockProducts(database.db, context) };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.put<{
+    Body: { productId: string; reorderPointMicros: number; reorderQuantityMicros?: number };
+  }>("/inventory/reorder-levels", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["productId", "reorderPointMicros"], properties: {
+      productId: { type: "string", minLength: 1 }, reorderPointMicros: { type: "integer", minimum: 0 },
+      reorderQuantityMicros: { type: "integer", minimum: 0 }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { level: await setInventoryReorderLevel(database.db, context, request.body) };
+    } catch (error) { return sendDomainError(reply, error); }
   });
 
   app.post<{

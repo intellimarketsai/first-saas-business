@@ -8,7 +8,7 @@ import {
   createProduct, createProductCategory, findProductByBarcode, InsufficientStockError,
   InventoryConflictError, listProductCategories, listProducts, recordInventoryMovement, updateProduct
 } from "../dist/modules/inventory/inventory.service.js";
-import { inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
+import { auditEvents, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 
 test("product catalogue and inventory ledger preserve stock, idempotency and tenant boundaries", async () => {
   const { db, close } = await createTestDatabase();
@@ -36,6 +36,8 @@ test("product catalogue and inventory ledger preserve stock, idempotency and ten
     });
     assert.equal((await findProductByBarcode(db, context, barcode)).id, product.id);
     assert.equal((await listProducts(db, context))[0].barcode, barcode);
+    const catalogueAudit = await db.select().from(auditEvents).where(sql`business_id = ${context.businessId} AND action IN ('product.created', 'product_category.created')`);
+    assert.deepEqual(catalogueAudit.map((event) => event.action).sort(), ["product.created", "product_category.created"]);
     const updatedBarcode = `891${suffix.slice(0, 10)}`;
     const updatedProduct = await updateProduct(db, context, product.id, {
       sku: product.sku, name: "Rice Premium 1 kg", baseUnit: "each",

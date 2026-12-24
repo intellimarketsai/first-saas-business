@@ -67,6 +67,11 @@ export async function createProduct(db: any, context: RetailBusinessContext, inp
         id: randomUUID(), businessId: context.businessId, productId, barcode
       });
     }
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "product.created", entityType: "product", entityId: productId,
+      metadata: { sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, taxRateBps }
+    });
     return product;
   });
 }
@@ -289,11 +294,18 @@ export async function createProductCategory(db: any, context: RetailBusinessCont
     )).limit(1);
     if (!parent) throw new CatalogueValidationError("Parent category does not exist in this business.");
   }
-  const [category] = await db.insert(productCategories).values({
-    id: randomUUID(), businessId: context.businessId, name,
-    parentCategoryId: input.parentCategoryId ?? null
-  }).returning();
-  return category;
+  return db.transaction(async (tx: any) => {
+    const [category] = await tx.insert(productCategories).values({
+      id: randomUUID(), businessId: context.businessId, name,
+      parentCategoryId: input.parentCategoryId ?? null
+    }).returning();
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "product_category.created", entityType: "product_category", entityId: category.id,
+      metadata: { name, parentCategoryId: input.parentCategoryId ?? null }
+    });
+    return category;
+  });
 }
 
 export async function listProductCategories(db: any, context: RetailBusinessContext) {

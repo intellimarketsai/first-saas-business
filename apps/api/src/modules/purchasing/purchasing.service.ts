@@ -43,10 +43,17 @@ export async function createSupplier(db: any, context: RetailBusinessContext, in
   if (gstin && !/^[0-9A-Z]{15}$/.test(gstin)) {
     throw new PurchaseValidationError("GSTIN must contain 15 letters or digits.");
   }
-  const [supplier] = await db.insert(suppliers).values({
-    id: randomUUID(), businessId: context.businessId, name, phone, email, gstin
-  }).returning();
-  return supplier;
+  return db.transaction(async (tx: any) => {
+    const [supplier] = await tx.insert(suppliers).values({
+      id: randomUUID(), businessId: context.businessId, name, phone, email, gstin
+    }).returning();
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "supplier.created", entityType: "supplier", entityId: supplier.id,
+      metadata: { name }
+    });
+    return supplier;
+  });
 }
 
 export async function listSuppliers(db: any, context: RetailBusinessContext) {

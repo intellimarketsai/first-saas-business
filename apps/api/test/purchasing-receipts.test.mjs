@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
 import { createProduct } from "../dist/modules/inventory/inventory.service.js";
-import { inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
+import { auditEvents, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 import {
   createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
   PurchaseConflictError, receiveGoods
@@ -32,6 +32,9 @@ test("goods receiving atomically increases stock and records immutable supplier 
       email: "orders@reliable.example", gstin: "22AAAAA0000A1Z5"
     });
     assert.equal((await listSuppliers(db, context)).length, 1);
+    const supplierAudit = await db.select().from(auditEvents).where(sql`business_id = ${context.businessId} AND action = 'supplier.created'`);
+    assert.equal(supplierAudit.length, 1);
+    assert.deepEqual(supplierAudit[0].metadata, { name: "Reliable Foods" });
 
     const product = await createProduct(db, context, {
       sku: `FLOUR-${suffix.slice(0, 8)}`, name: "Wheat Flour 1 kg",

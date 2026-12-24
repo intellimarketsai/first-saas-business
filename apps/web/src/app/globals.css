@@ -443,3 +443,8 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
   .public-footer { align-items: flex-start; flex-direction: column; }
   .public-footer nav { gap: 13px; }
 }
+
+.public-get-started { border-radius: 7px; padding: 10px 14px; background: #176b50; color: #fff !important; font-weight: 700; }
+.legal-consent { display: flex; align-items: flex-start; gap: 9px; margin: 17px 0 8px; color: #68766e; font-size: 11px; line-height: 1.6; }
+.legal-consent input { margin-top: 3px; accent-color: #176b50; }
+.legal-consent a { color: #176b50; text-decoration: underline; font-weight: 700; }

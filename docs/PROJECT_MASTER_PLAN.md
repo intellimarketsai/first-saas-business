@@ -2,8 +2,8 @@
 
 **Repository:** intellimarketsai/first-saas-business  
 **Working product description:** AI-Powered Business Operating System (AI-BOS)  
-**Document status:** Living project plan — discovery/specification stage  
-**Last updated:** 2026-12-22
+**Document status:** Living project plan — implementation foundation underway  
+**Last updated:** 2026-12-23
 
 > This document is the working source of truth for what we intend to build, why we are building it, how we will research it, which technologies are under consideration, how the system should be designed, and in what order we will execute the work.
 >
@@ -303,14 +303,14 @@ The stack is a working proposal. Each critical component must pass a proof of co
 | Web UI | React + Next.js | Owner/manager/admin application | Proposed |
 | Styling | Tailwind CSS | Styling | Proposed |
 | UI components | shadcn/ui | Reusable components | Proposed |
-| Core API | TypeScript API layer | Authoritative business operations | Preferred; framework TBD |
+| Core API | Fastify + TypeScript | Authoritative business operations | Selected for the modular-monolith API |
 | AI/analytics | Python | AI orchestration, analysis and ML workers | Proposed |
 | Python API | FastAPI | Separate Python service if useful | Optional |
-| Primary DB | Turso/libSQL | Transactional application data | Under evaluation |
-| ORM | Drizzle ORM + Drizzle Kit | TypeScript schema/migrations | Proposed |
+| Primary DB | Turso/libSQL | Initial operational application data for the first small-customer cohort | Selected; validate transactions, concurrency, backup/restore and limits |
+| ORM | Drizzle ORM + Drizzle Kit | TypeScript schema/migrations | Selected for initial implementation |
 | Python DB layer | SQLAlchemy + Alembic | Python-owned schemas/services only | Optional |
 | Local data | SQLite/local-first DB | Offline POS | Requires prototype |
-| Sync | Turso Sync or validated alternative | Push/pull local changes | Requires conflict tests |
+| Sync | Turso Sync or validated alternative | Push/pull local changes | Separate offline proof of concept; not selected yet |
 | Cache/queue | Redis | Cache, locks or jobs if needed | Later |
 | Worker | Lightweight worker initially | Background tasks | To decide |
 | Analytics | SQL summaries initially; TiDB optional | Heavy analytics if justified | Not MVP dependency |
@@ -346,23 +346,17 @@ Start with one deployable core application and well-separated modules: identity/
 ### 8.1 Primary database requirements
 The primary database must support transactional correctness, constraints/indexes, concurrent cashier operations, safe migrations, backups/restore, tenant isolation, offline synchronisation, monitoring and data portability.
 
-Turso/libSQL is the current candidate, not an unconditional final decision. Benchmark realistic POS writes, concurrent counters, reports, sync and recovery.
+Turso/libSQL is selected as the initial operational database for the first small-customer cohort. Use Drizzle ORM/Drizzle Kit for schema and migrations. Benchmark realistic POS writes, concurrent counters, transaction boundaries, migrations, backup/restore and recovery before live retail use. Turso Sync/local SQLite offline behaviour remains a separate proof of concept; hosted Turso alone does not establish safe offline multi-counter operation.
 
-### 8.2 Tenant model — open architecture decision
-The phrase “database per store” needs a precise business definition.
-
-Options:
-1. **Database per business/tenant:** one business database contains multiple branches/stores. Often simpler for cross-branch reporting and shared catalogues.
-2. **Database per physical store:** each branch has its own database. Stronger isolation but more complexity for cross-branch reporting, shared products, transfers and consolidated finance.
-
-Working preference: evaluate database-per-business with multiple stores represented inside that tenant database. Choose database-per-store only if isolation or offline requirements justify the added complexity.
+### 8.2 Tenant model — initial decision
+The **business** is the logical tenant. A business may contain multiple physical stores/branches. The initial implementation uses one shared Turso/libSQL database with business-scoped rows and tenant-aware foreign keys. A database per business may be reconsidered only if measured isolation, regulatory, backup/restore or scaling requirements justify the operational overhead. A database per physical store is not the default because it complicates shared catalogues, transfers and consolidated reporting.
 
 ### 8.3 Platform/master data
-A platform-level database may contain tenant/business registry, store registry, user identity/membership references, subscription metadata, provisioning status, schema version/migration status, encrypted secret references and platform audit events.
+In the initial shared-database design, the same Turso/libSQL database contains the application user profile, business registry, store registry, membership, role/permission and audit foundations. Supabase Auth remains authoritative for credentials, email verification and sessions. Platform-only administration must remain separated by explicit permissions and service boundaries.
 
 Do not store raw database access tokens in ordinary application tables. Use a secrets manager/KMS where available, encrypt sensitive material, restrict access and rotate credentials.
 
-### 8.4 Tenant business data
+### 8.4 Tenant-owned business data
 A tenant database may contain products/categories, barcode mappings, sales/line items, payments, returns/refunds, stock movements/balances, purchase orders, goods receipts, suppliers/invoices, customers, expenses, financial records, tax data and automation records.
 
 Define schema ownership, indexes, constraints and retention policy per module.
@@ -713,10 +707,10 @@ Phases are ordered by dependency. Assign dates and durations only after scope an
 
 ### Phase 1 — Technical proof of concepts and foundation
 - Confirm core backend ownership.
-- Test Turso/libSQL against POS transaction patterns.
-- Prototype offline local database and sync.
-- Test concurrent writes and conflict handling.
-- Decide tenant/database model.
+- Use Turso/libSQL + Drizzle for the initial operational backend; validate concurrent POS transactions, migrations and backup/restore.
+- Keep Turso Sync/local SQLite as a separate offline proof of concept; test conflict handling before choosing an offline topology.
+- Use business-level tenancy with multiple stores per business and server-derived authorization.
+- Validate composite foreign-key constraints and enforce tenant authorization through verified identity, membership and permission checks on every server-side business operation. SQLite does not provide PostgreSQL-style row-level security.
 - Create repository standards and CI.
 - Define initial domain model and security boundaries.
 - Create UX prototype.
@@ -859,18 +853,17 @@ These decisions are not yet final:
 2. Exact first customer segment and MVP workflows.
 3. Core backend framework and API conventions.
 4. TypeScript-only core vs all-Python core (one must own business logic).
-5. Turso suitability for primary transactional workload.
-6. Tenant database boundary: per business or per physical store.
-7. Offline runtime and sync implementation.
-8. Conflict policy for multiple disconnected counters.
-9. Web/PWA vs Electron vs Tauri POS runtime.
-10. Hardware models to support first.
-11. Hosting provider and production region.
-12. Backup, retention and disaster recovery requirements.
-13. Payment integration provider and supported payment states.
-14. GST/accounting scope and expert validation.
-15. Pricing, onboarding and support model.
-16. Pilot success metrics and commercial readiness criteria.
+5. Offline runtime and sync implementation; Turso Sync/local SQLite remain candidates.
+6. Whether measured regulatory, isolation or operational needs justify dedicated databases for selected tenants.
+7. Conflict policy for multiple disconnected counters.
+8. Web/PWA vs Electron vs Tauri POS runtime.
+9. Hardware models to support first.
+10. Hosting provider and production region.
+11. Backup, retention and disaster recovery requirements.
+12. Payment integration provider and supported payment states.
+13. GST/accounting scope and expert validation.
+14. Pricing, onboarding and support model.
+15. Pilot success metrics and commercial readiness criteria.
 
 Record final decisions in ADRs and update this document when the direction changes.
 

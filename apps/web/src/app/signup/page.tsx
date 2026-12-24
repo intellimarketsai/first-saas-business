@@ -1,0 +1,68 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { getSupabaseClient } from "@/lib/supabase";
+
+export default function SignupPage() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(""); setMessage("");
+    if (password.length < 12) { setError("Use a password with at least 12 characters."); return; }
+    if (password !== confirmPassword) { setError("The passwords do not match."); return; }
+    const supabase = getSupabaseClient();
+    if (!supabase) { setError("Authentication is not configured. Please contact your administrator."); return; }
+    setLoading(true);
+    const { data, error: authError } = await supabase.auth.signUp({
+      email: email.trim().toLowerCase(), password,
+      options: {
+        data: { full_name: name.trim() },
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/continue`
+      }
+    });
+    setLoading(false);
+    if (authError) { setError(authError.message); return; }
+    if (data.session) { router.replace("/continue"); return; }
+    setMessage("Account created. Check your inbox and spam folder, then open the verification link to activate your account.");
+  }
+
+  async function resendVerification() {
+    const supabase = getSupabaseClient();
+    if (!supabase || !email.trim()) { setError("Enter your email address first."); return; }
+    setResending(true); setError("");
+    const { error: resendError } = await supabase.auth.resend({
+      type: "signup", email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/continue` }
+    });
+    setResending(false);
+    if (resendError) setError(resendError.message);
+    else setMessage("If the account can receive a verification email, a new link has been sent.");
+  }
+
+  return (
+    <main className="auth-layout">
+      <section className="auth-brand-panel"><Link href="/" className="app-brand"><span className="app-brand-mark">B</span><span>Business OS</span></Link><div><div className="eyebrow light">GET STARTED</div><h1>Your store.<br />One operating system.</h1><p>Create your owner account, verify your email and set up your first business workspace.</p></div><span className="auth-footnote">Authentication is handled by Supabase.</span></section>
+      <section className="auth-form-panel"><form className="auth-card" onSubmit={submit}><div className="eyebrow">CREATE ACCOUNT</div><h2>Sign up</h2><p className="form-intro">Start with your personal owner account.</p>
+        <label className="field"><span>Your name</span><input type="text" autoComplete="name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <label className="field"><span>Email address</span><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label className="field"><span>Password (12 characters minimum)</span><input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+        <label className="field"><span>Confirm password</span><input type="password" autoComplete="new-password" minLength={12} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
+        {error && <div className="inline-error" role="alert">{error}</div>}{message && <div className="success-notice" role="status">{message}</div>}
+        <button className="primary-button" disabled={loading}>{loading ? "Creating account…" : "Create account"}</button>
+        {message && <button type="button" className="secondary-button" onClick={resendVerification} disabled={resending}>{resending ? "Sending…" : "Resend verification email"}</button>}
+        <p className="auth-switch">Already registered? <Link href="/login">Sign in</Link></p>
+      </form></section>
+    </main>
+  );
+}

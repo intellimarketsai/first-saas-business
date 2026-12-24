@@ -9,6 +9,9 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      TURSO_DATABASE_URL: file:/tmp/ai-bos-ci-test.db
+      NODE_ENV: test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -23,7 +26,6 @@ jobs:
         with:
           node-version: 22
 
-      # A lockfile will be committed when the database and dependency baseline is selected.
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
@@ -33,5 +35,10 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Test API
-        run: pnpm test
+      - name: Test API and database constraints
+        run: pnpm --filter @ai-bos/api test
+
+      - name: Apply Turso/libSQL migrations
+        env:
+          DEBUG: "drizzle-kit:*"
+        run: pnpm --filter @ai-bos/api db:migrate

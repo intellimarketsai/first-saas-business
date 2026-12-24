@@ -9,3 +9,9 @@ coverage
 !.env.example
 .DS_Store
 *.log
+
+# Local database files and SQLite sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*

@@ -1,0 +1,27 @@
+"use client";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { DashboardShell } from "@/components/dashboard-shell";
+import { useBusinessContext } from "@/components/business-context";
+import { apiRequest } from "@/lib/api";
+type Store = { id:string; code:string; name:string; timeZone:string; isActive:boolean; addressLine1:string|null; addressLine2:string|null; city:string|null; state:string|null; postalCode:string|null; countryCode:string };
+type Draft = Omit<Store,"id"|"isActive">;
+const empty:Draft={code:"",name:"",timeZone:"Asia/Kolkata",addressLine1:"",addressLine2:"",city:"",state:"",postalCode:"",countryCode:"IN"};
+function StoreManagement(){
+ const {businessId,storeId,setSelection}=useBusinessContext();
+ const [stores,setStores]=useState<Store[]>([]),[draft,setDraft]=useState<Draft>(empty),[editing,setEditing]=useState<string|null>(null);
+ const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[includeInactive,setIncludeInactive]=useState(true);
+ const load=useCallback(async()=>{if(!businessId)return;setLoading(true);setError("");try{const r=await apiRequest<{stores:Store[]}>(`/businesses/${businessId}/stores/manage?includeInactive=${includeInactive}`,{businessId});setStores(r.stores);}catch(e){setError(e instanceof Error?e.message:"Unable to load stores.");}finally{setLoading(false);}},[businessId,includeInactive]);
+ useEffect(()=>{void load();},[load]);
+ function edit(s:Store){setEditing(s.id);setDraft({code:s.code,name:s.name,timeZone:s.timeZone,addressLine1:s.addressLine1??"",addressLine2:s.addressLine2??"",city:s.city??"",state:s.state??"",postalCode:s.postalCode??"",countryCode:s.countryCode});setError("");setNotice("");}
+ function reset(){setEditing(null);setDraft(empty);}
+ async function submit(e:FormEvent){e.preventDefault();if(!businessId)return;setSaving(true);setError("");setNotice("");const payload={...draft,code:draft.code.trim().toUpperCase(),name:draft.name.trim(),countryCode:draft.countryCode.trim().toUpperCase(),addressLine1:draft.addressLine1||null,addressLine2:draft.addressLine2||null,city:draft.city||null,state:draft.state||null,postalCode:draft.postalCode||null};try{if(editing)await apiRequest(`/businesses/${businessId}/stores/${editing}`,{method:"PATCH",businessId,body:payload});else await apiRequest(`/businesses/${businessId}/stores`,{method:"POST",businessId,body:payload});setNotice(editing?"Store updated.":"Store created.");reset();await load();}catch(e){setError(e instanceof Error?e.message:"Unable to save store.");}finally{setSaving(false);}}
+ async function toggle(s:Store){if(!businessId)return;setError("");setNotice("");try{await apiRequest(`/businesses/${businessId}/stores/${s.id}`,{method:"PATCH",businessId,body:{isActive:!s.isActive}});if(storeId===s.id&&s.isActive)setSelection(businessId,null);setNotice(s.isActive?"Store deactivated.":"Store activated.");await load();}catch(e){setError(e instanceof Error?e.message:"Unable to update store.");}}
+ const field=(key:keyof Draft,label:string,required=false)=><label className="field"><span>{label}</span><input required={required} value={draft[key]??""} onChange={e=>setDraft(v=>({...v,[key]:e.target.value}))}/></label>;
+ return <DashboardShell title="Store management" description="Create and maintain branches within this business.">
+ <div className="workspace-grid"><section className="panel"><div className="panel-heading"><div><h2>{editing?"Edit store":"Add a store"}</h2><p>Branch identity, address and timezone.</p></div></div>
+ <form className="stacked-form" onSubmit={submit}>{field("name","Store name",true)}{field("code","Store code",true)}{field("addressLine1","Address line 1")}{field("addressLine2","Address line 2")}<div className="form-row">{field("city","City")}{field("state","State")}</div><div className="form-row">{field("postalCode","Postal code")}{field("countryCode","Country code")}</div>{field("timeZone","IANA timezone",true)}<div className="form-actions"><button className="primary-button" disabled={saving}>{saving?"Saving…":editing?"Save changes":"Create store"}</button>{editing&&<button type="button" className="secondary-button" onClick={reset}>Cancel</button>}</div></form></section>
+ <section className="panel"><div className="panel-heading"><div><h2>Business stores</h2><p>{stores.filter(s=>s.isActive).length} active · {stores.length} shown</p></div><label className="checkbox-field"><input type="checkbox" checked={includeInactive} onChange={e=>setIncludeInactive(e.target.checked)}/> Show inactive</label></div>
+ {loading?<p className="muted">Loading stores…</p>:!stores.length?<p className="empty-state">No stores found.</p>:<div className="data-list">{stores.map(s=><article className="data-list-row" key={s.id}><div><strong>{s.name}</strong><p>{s.code} · {s.city||"City not set"} · {s.timeZone}</p><span className={s.isActive?"status-pill status-active":"status-pill"}>{s.isActive?"Active":"Inactive"}</span></div><div className="row-actions"><button className="text-button" onClick={()=>edit(s)}>Edit</button><button className="text-button" onClick={()=>void toggle(s)}>{s.isActive?"Deactivate":"Activate"}</button></div></article>)}</div>}</section></div>
+ {error&&<div className="inline-error" role="alert">{error}</div>}{notice&&<div className="inline-success" role="status">{notice}</div>}</DashboardShell>;
+}
+export default function StoreManagementPage(){return <StoreManagement/>;}

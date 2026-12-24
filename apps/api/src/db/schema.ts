@@ -704,10 +704,49 @@ export const inventoryReorderLevels = sqliteTable("inventory_reorder_levels", {
   index("inventory_reorder_levels_store_idx").on(table.businessId, table.storeId)
 ]);
 
+
+export const inventoryCounts = sqliteTable("inventory_counts", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  countNumber: text("count_number").notNull(),
+  status: text("status", { enum: ["draft", "completed", "cancelled"] }).notNull().default("draft"),
+  note: text("note"),
+  createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  completedByUserId: text("completed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" })
+}, (table) => [
+  uniqueIndex("inventory_counts_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("inventory_counts_number_unique").on(table.businessId, table.storeId, table.countNumber),
+  foreignKey({ name: "inventory_counts_store_fk", columns: [table.businessId, table.storeId], foreignColumns: [stores.businessId, stores.id] }).onDelete("restrict"),
+  index("inventory_counts_store_started_idx").on(table.businessId, table.storeId, table.startedAt)
+]);
+
+export const inventoryCountItems = sqliteTable("inventory_count_items", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  countId: text("count_id").notNull(),
+  productId: text("product_id").notNull(),
+  skuSnapshot: text("sku_snapshot").notNull(),
+  productNameSnapshot: text("product_name_snapshot").notNull(),
+  expectedQuantityMicros: integer("expected_quantity_micros").notNull(),
+  countedQuantityMicros: integer("counted_quantity_micros"),
+  varianceMicros: integer("variance_micros"),
+  countedAt: integer("counted_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("inventory_count_items_count_product_unique").on(table.businessId, table.storeId, table.countId, table.productId),
+  foreignKey({ name: "inventory_count_items_count_fk", columns: [table.businessId, table.storeId, table.countId], foreignColumns: [inventoryCounts.businessId, inventoryCounts.storeId, inventoryCounts.id] }).onDelete("restrict"),
+  foreignKey({ name: "inventory_count_items_product_fk", columns: [table.businessId, table.productId], foreignColumns: [products.businessId, products.id] }).onDelete("restrict"),
+  index("inventory_count_items_count_idx").on(table.businessId, table.storeId, table.countId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
-  products, productBarcodes, inventoryMovements, inventoryBalances, inventoryReorderLevels,
+  products, productBarcodes, inventoryMovements, inventoryBalances, inventoryReorderLevels, inventoryCounts, inventoryCountItems,
   storeCounters, sales, saleItems, salePayments,
   suppliers, goodsReceipts, goodsReceiptItems,
   saleReturns, saleReturnItems, saleRefunds,

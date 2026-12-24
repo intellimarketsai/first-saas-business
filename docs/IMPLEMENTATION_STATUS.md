@@ -31,7 +31,7 @@
 - Append-only inventory movement ledger and transactionally maintained store/product balances.
 - Integer quantity precision (millionths of base unit) and integer money precision (paise).
 - Inventory idempotency and non-negative stock protection.
-- Store-specific reorder points and suggested reorder quantities; low-stock API reports below-threshold and zero-balance products without leaking other stores.
+- Physical stocktake/cycle-count workflow with draft snapshots, per-product counted quantities, variance review, stale-snapshot protection, atomic completion and immutable adjustment movements.\n- Store-specific reorder points and suggested reorder quantities; low-stock API reports below-threshold and zero-balance products without leaking other stores.
 - Atomic inter-store stock transfers: both stores must be active and accessible to the actor; paired transfer-out/transfer-in ledger entries, source/destination balance updates and audit event commit together. Transfer retries are idempotent and mismatched key reuse is rejected.
 - Per-store low-stock monitoring with configurable reorder point and suggested replenishment quantity; zero-stock products are included once a reorder rule exists. Reorder-rule changes are permission-gated and audited.
 - Atomic POS checkout using catalogue prices, per-line discounts/tax, split payment allocations, store-scoped receipt numbering and idempotent requests.
@@ -85,7 +85,7 @@
 - No automatic scheduled opening/closing, staff shift sessions, till assignment or cash adjustment approval workflow.
 - Payment rows record tender/refund allocations and references only; they do not prove provider settlement.
 - GST component splitting, statutory invoice compliance and tax treatment still require qualified domain validation.
-- Inventory, checkout and cash-drawer concurrency stress tests exist. Inter-store transfer atomicity/idempotency is covered. Offline synchronization and multi-counter conflict/reconciliation do not.
+- Inventory, checkout and cash-drawer concurrency stress tests exist. Physical stock count completion rejects stale snapshots when sales/receipts change stock during counting. Inter-store transfer atomicity/idempotency is covered. Offline synchronization and multi-counter conflict/reconciliation do not.
 - Runtime startup validation, explicit production CORS origins, bounded request bodies/timeouts, safe unhandled-error responses and per-process rate limiting are implemented. Rate limits are not shared across API instances; a distributed limiter is required before horizontal scaling.
 - Production secrets management, automated backups, restore drills, monitoring, alerting and deployment validation remain open.
 - HTTP integration coverage currently proves authentication, tenant/store boundaries and role denial for representative routes; full workflow coverage across every module remains open.

@@ -19,6 +19,7 @@ import {
 } from "./modules/inventory/inventory.service.js";
 import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
 import { listLowStockProducts, setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";
+import { startInventoryCount, listInventoryCounts, getInventoryCount, recordInventoryCountItem, completeInventoryCount, InventoryCountValidationError, InventoryCountConflictError } from "./modules/inventory/inventory-count.service.js";
 import { createSale, getSale, listSales, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 import {
   createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
@@ -104,10 +105,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -368,6 +369,62 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       });
       const result = await transferInventory(database.db, source, destination, request.body);
       return reply.code(result.replayed ? 200 : 201).send(result);
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+
+  app.get<{ Querystring: { limit?: number } }>("/inventory/counts", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { counts: await listInventoryCounts(database.db, context, request.query.limit) };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.post<{ Body: { note?: string | null } }>("/inventory/counts", {
+    schema: { body: { type: "object", additionalProperties: false, properties: { note: { type: ["string", "null"], maxLength: 1000 } } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return reply.code(201).send(await startInventoryCount(database.db, context, request.body.note));
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.get<{ Params: { countId: string } }>("/inventory/counts/:countId", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const result = await getInventoryCount(database.db, context, request.params.countId);
+      return result ?? reply.code(404).send({ error: "Stock count not found." });
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.put<{ Params: { countId: string; productId: string }; Body: { countedQuantityMicros: number } }>("/inventory/counts/:countId/items/:productId", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["countedQuantityMicros"], properties: { countedQuantityMicros: { type: "integer", minimum: 0 } } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { item: await recordInventoryCountItem(database.db, context, request.params.countId, request.params.productId, request.body.countedQuantityMicros) };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.post<{ Params: { countId: string } }>("/inventory/counts/:countId/complete", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return await completeInventoryCount(database.db, context, request.params.countId);
     } catch (error) { return sendDomainError(reply, error); }
   });
 

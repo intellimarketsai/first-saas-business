@@ -149,7 +149,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       const refundMinor = Number(lineRefund);
       let lineTax = requested.quantityMicros === remainingQuantity
         ? BigInt(remainingTax)
-        : roundHalfUp(BigInt(original.taxMinor) * BigInt(requested.quantityMicros), BigInt(original.quantityMicros));
+        : roundHalfUp(BigInt(remainingTax) * BigInt(requested.quantityMicros), BigInt(remainingQuantity));
       if (lineTax > BigInt(remainingTax)) lineTax = BigInt(remainingTax);
       const taxMinor = Number(lineTax);
       refundTotal += lineRefund;

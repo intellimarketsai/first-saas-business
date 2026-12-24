@@ -80,6 +80,11 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       goodsReceiptId, invoiceNumber, totalMinor: input.totalMinor, dueDate,
       recordedByUserId: context.userId, idempotencyKey, requestFingerprint: fingerprint
     }).returning();
+    await postJournalEntryInTransaction(tx, context, {
+      idempotencyKey: `supplier-invoice:${id}`, description: `Supplier invoice ${invoiceNumber}`,
+      sourceType: "supplier_invoice", sourceId: id,
+      lines: [{ accountCode: "1200", debitMinor: input.totalMinor }, { accountCode: "2000", creditMinor: input.totalMinor }]
+    });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "supplier_invoice.recorded", entityType: "supplier_invoice", entityId: id,
@@ -172,6 +177,14 @@ export async function recordSupplierInvoicePayment(db: any, context: RetailBusin
         note: `Supplier invoice ${invoice.invoiceNumber}`
       });
     }
+    await postJournalEntryInTransaction(tx, context, {
+      idempotencyKey: `supplier-payment:${id}`, description: `Payment for supplier invoice ${invoice.invoiceNumber}`,
+      sourceType: "supplier_invoice_payment", sourceId: id,
+      lines: [
+        { accountCode: "2000", debitMinor: input.amountMinor },
+        { accountCode: input.paymentMethod === "cash" ? "1000" : "1010", creditMinor: input.amountMinor }
+      ]
+    });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "supplier_invoice.payment_recorded", entityType: "supplier_invoice_payment", entityId: id,

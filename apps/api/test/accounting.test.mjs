@@ -31,7 +31,7 @@ test("double-entry ledger auto-posts expenses, reports balanced totals and rever
     assert.equal(manual.replayed,false);
     const reversal = await reverseJournalEntry(db,context,manual.entry.id);
     assert.ok(reversal.entry.reversalOfId===manual.entry.id);
-    await assert.rejects(reverseJournalEntry(db,context,manual.entry.id),AccountingConflictError);
+    assert.equal((await reverseJournalEntry(db,context,manual.entry.id)).replayed,true);
     const entries = await listJournalEntries(db,context);
     assert.ok(entries.length>=4);
     const after = await getTrialBalance(db,context,"2099-12-31");

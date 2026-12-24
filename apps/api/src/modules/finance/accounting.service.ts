@@ -156,7 +156,7 @@ export async function reverseJournalEntry(db:any,context:RetailBusinessContext,e
     if(!original) return null;
     if(original.reversalOfId) throw new AccountingConflictError("A reversal entry cannot itself be reversed.");
     const [prior]=await tx.select({id:journalEntries.id}).from(journalEntries).where(and(eq(journalEntries.businessId,context.businessId),eq(journalEntries.reversalOfId,entryId))).limit(1);
-    if(prior) throw new AccountingConflictError("This journal entry has already been reversed.");
+    if(prior) return { entry: prior, replayed: true };
     const sourceLines=await tx.select({accountCode:ledgerAccounts.code,debitMinor:journalLines.debitMinor,creditMinor:journalLines.creditMinor,description:journalLines.description}).from(journalLines).innerJoin(ledgerAccounts,and(eq(journalLines.businessId,ledgerAccounts.businessId),eq(journalLines.accountId,ledgerAccounts.id))).where(and(eq(journalLines.businessId,context.businessId),eq(journalLines.storeId,storeId),eq(journalLines.journalEntryId,entryId)));
     const result=await postJournalEntryInTransaction(tx,context,{idempotencyKey:`reverse:${entryId}`,description:`Reversal of ${original.entryNumber}: ${original.description}`,entryDate:new Date().toISOString().slice(0,10),sourceType:"journal_reversal",sourceId:entryId,reversalOfId:entryId,lines:sourceLines.map((line:any)=>({accountCode:line.accountCode,debitMinor:line.creditMinor,creditMinor:line.debitMinor,description:line.description}))});
     await tx.insert(auditEvents).values({id:randomUUID(),businessId:context.businessId,actorUserId:context.userId,action:"accounting.journal_reversed",entityType:"journal_entry",entityId:entryId,metadata:{reversalEntryId:result.entry.id}});

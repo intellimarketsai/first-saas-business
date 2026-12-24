@@ -79,6 +79,14 @@ export async function createExpense(db: any, context: RetailBusinessContext, inp
         referenceType: "expense", referenceId: expenseId, note: description, occurredAt: now
       });
     }
+    await postJournalEntryInTransaction(tx, context, {
+      idempotencyKey: `expense:${expenseId}`, description: `Expense ${expenseNumber}: ${description}`,
+      sourceType: "expense", sourceId: expenseId,
+      lines: [
+        { accountCode: "6000", debitMinor: input.amountMinor },
+        { accountCode: input.paymentMethod === "cash" ? "1000" : "1010", creditMinor: input.amountMinor }
+      ]
+    });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "expense.recorded", entityType: "expense", entityId: expenseId,

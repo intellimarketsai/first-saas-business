@@ -9,6 +9,8 @@ type Product = { id: string; name: string; sku: string; baseUnit: string };
 type Balance = { productId: string; quantityMicros: number; updatedAt: number };
 type Movement = { id: string; productId: string; movementType: string; quantityDeltaMicros: number; unitCostMinor: number | null; createdAt: number };
 type Store = { id: string; name: string; code: string };
+type CountItem = { productId: string; skuSnapshot: string; productNameSnapshot: string; expectedQuantityMicros: number; countedQuantityMicros: number | null; varianceMicros: number | null };
+type InventoryCount = { id: string; countNumber: string; status: string; note: string | null; startedAt: number };
 type LowStockProduct = { productId: string; sku: string; name: string; baseUnit: string; quantityMicros: number; reorderPointMicros: number; reorderQuantityMicros: number };
 const quantity = (micros: number) => (micros / 1_000_000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
@@ -19,7 +21,7 @@ export default function InventoryPage() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
-  const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);
+  const [lowStock, setLowStock] = useState<LowStockProduct[]>([]);\n  const [counts, setCounts] = useState<InventoryCount[]>([]);\n  const [activeCount, setActiveCount] = useState<{ count: InventoryCount; items: CountItem[] } | null>(null);\n  const [countNote, setCountNote] = useState("");\n  const [countInputs, setCountInputs] = useState<Record<string, string>>({});\n  const [countBusy, setCountBusy] = useState(false);
   const [reorderProductId, setReorderProductId] = useState("");
   const [reorderPoint, setReorderPoint] = useState("");
   const [reorderQuantity, setReorderQuantity] = useState("");
@@ -40,21 +42,52 @@ export default function InventoryPage() {
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
-    const [productResult, balanceResult, movementResult, storeResult, lowStockResult] = await Promise.all([
+    const [productResult, balanceResult, movementResult, storeResult, lowStockResult, countResult] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ balances: Balance[] }>("/inventory/balances", { businessId, storeId }),
       apiRequest<{ movements: Movement[] }>("/inventory/movements", { businessId, storeId }),
       apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`, { businessId }),
-      apiRequest<{ products: LowStockProduct[] }>("/inventory/low-stock", { businessId, storeId })
+      apiRequest<{ products: LowStockProduct[] }>("/inventory/low-stock", { businessId, storeId }),\n      apiRequest<{ counts: InventoryCount[] }>("/inventory/counts", { businessId, storeId })
     ]);
-    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements); setStores(storeResult.stores.filter((store) => store.id !== storeId)); setLowStock(lowStockResult.products);
+    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements); setStores(storeResult.stores.filter((store) => store.id !== storeId)); setLowStock(lowStockResult.products); setCounts(countResult.counts);
     if (!productId && productResult.products[0]) setProductId(productResult.products[0].id);
   }, [businessId, storeId, productId]);
 
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load inventory.")); }, [refresh]);
   const names = new Map(products.map((product) => [product.id, product.name]));
 
-  async function saveReorderLevel(event: FormEvent) {
+
+  async function beginCount() {
+    setCountBusy(true); setError("");
+    try {
+      const result = await apiRequest<{ count: InventoryCount; items: CountItem[] }>("/inventory/counts", { method: "POST", businessId, storeId, body: { note: countNote || null } });
+      setActiveCount(result); setCountInputs({}); setCountNote(""); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to start stock count."); }
+    finally { setCountBusy(false); }
+  }
+  async function saveCountItem(productId: string) {
+    if (!activeCount) return;
+    const raw = countInputs[productId];
+    if (raw === undefined || raw.trim() === "") return;
+    const countedQuantityMicros = Math.round(Number(raw) * 1_000_000);
+    setCountBusy(true); setError("");
+    try {
+      await apiRequest("/inventory/counts/" + activeCount.count.id + "/items/" + productId, { method: "PUT", businessId, storeId, body: { countedQuantityMicros } });
+      const detail = await apiRequest<{ count: InventoryCount; items: CountItem[] }>("/inventory/counts/" + activeCount.count.id, { businessId, storeId });
+      setActiveCount(detail);
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save counted quantity."); }
+    finally { setCountBusy(false); }
+  }
+  async function finishCount() {
+    if (!activeCount) return;
+    setCountBusy(true); setError("");
+    try {
+      await apiRequest("/inventory/counts/" + activeCount.count.id + "/complete", { method: "POST", businessId, storeId });
+      setActiveCount(null); setCountInputs({}); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to complete stock count."); }
+    finally { setCountBusy(false); }
+  }
+\n  async function saveReorderLevel(event: FormEvent) {
     event.preventDefault(); setError(""); setSavingReorder(true);
     try {
       await apiRequest("/inventory/reorder-levels", { method: "PUT", businessId, storeId, body: { productId: reorderProductId, reorderPointMicros: Math.round(Number(reorderPoint) * 1_000_000), reorderQuantityMicros: Math.round(Number(reorderQuantity || "0") * 1_000_000) } });
@@ -113,7 +146,14 @@ export default function InventoryPage() {
     </form></section>}
     
     <div className="metric-grid"><div className="metric-card"><span>Low-stock alerts</span><strong>{lowStock.length}</strong></div><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
-    {canAdjust && <section className="panel"><div className="eyebrow">REPLENISHMENT CONTROL</div><h2>Set low-stock threshold</h2><form onSubmit={saveReorderLevel}>
+
+    {canAdjust && <section className="panel">
+      <div className="eyebrow">PHYSICAL STOCKTAKE</div><h2>Cycle count & reconciliation</h2>
+      {!activeCount ? <><label className="field"><span>Count note</span><input value={countNote} onChange={(e) => setCountNote(e.target.value)} maxLength={1000} placeholder="e.g. Month-end count" /></label><button className="primary-button" disabled={countBusy} onClick={beginCount}>{countBusy ? "Starting…" : "Start physical count"}</button>
+      {counts.length > 0 && <div className="table-wrap"><table className="data-table"><thead><tr><th>Count</th><th>Status</th><th>Started</th></tr></thead><tbody>{counts.map((count) => <tr key={count.id}><td><button className="secondary-button" onClick={async () => { const detail = await apiRequest<{count: InventoryCount; items: CountItem[] }>("/inventory/counts/" + count.id, { businessId, storeId }); setActiveCount(detail); }}>{count.countNumber}</button></td><td>{count.status}</td><td>{new Date(count.startedAt).toLocaleString()}</td></tr>)}</tbody></table></div>}</>
+      : <><p className="muted">{activeCount.count.countNumber} · {activeCount.count.note || "Physical count"} · Draft snapshot</p><div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>System quantity</th><th>Physical count</th><th>Variance</th></tr></thead><tbody>{activeCount.items.map((item) => <tr key={item.productId}><td><strong>{item.productNameSnapshot}</strong><div>{item.skuSnapshot}</div></td><td>{quantity(item.expectedQuantityMicros)}</td><td><input aria-label={"Count " + item.productNameSnapshot} type="number" min="0" step="0.001" value={countInputs[item.productId] ?? (item.countedQuantityMicros === null ? "" : String(item.countedQuantityMicros / 1_000_000))} onChange={(e) => setCountInputs(v => ({...v, [item.productId]: e.target.value}))} onBlur={() => saveCountItem(item.productId)} /></td><td>{item.varianceMicros === null ? "Pending" : quantity(item.varianceMicros)}</td></tr>)}</tbody></table></div><p className="muted">Enter each physical quantity and move out of the field to save. Completion is blocked if any item is missing or stock changed after the snapshot.</p><button className="primary-button" disabled={countBusy || activeCount.items.some(item => item.countedQuantityMicros === null)} onClick={finishCount}>{countBusy ? "Completing…" : "Complete count & post variances"}</button><button className="secondary-button" onClick={() => setActiveCount(null)}>Close count view</button></>}
+    </section>}
+\n    {canAdjust && <section className="panel"><div className="eyebrow">REPLENISHMENT CONTROL</div><h2>Set low-stock threshold</h2><form onSubmit={saveReorderLevel}>
       <label className="field"><span>Product</span><select required value={reorderProductId} onChange={(e) => setReorderProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
       <label className="field"><span>Alert when stock is at or below</span><input type="number" min="0" step="0.001" required value={reorderPoint} onChange={(e) => setReorderPoint(e.target.value)} /></label>
       <label className="field"><span>Suggested reorder quantity</span><input type="number" min="0" step="0.001" value={reorderQuantity} onChange={(e) => setReorderQuantity(e.target.value)} /></label>

@@ -10,6 +10,7 @@ import {
 } from "../dist/modules/inventory/inventory.service.js";
 import { transferInventory } from "../dist/modules/inventory/inventory-transfer.service.js";
 import { listLowStockProducts, setInventoryReorderLevel } from "../dist/modules/inventory/inventory-reorder.service.js";
+import { startInventoryCount, recordInventoryCountItem, completeInventoryCount, getInventoryCount, InventoryCountConflictError } from "../dist/modules/inventory/inventory-count.service.js";
 import { auditEvents, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 
 test("product catalogue and inventory ledger preserve stock, idempotency and tenant boundaries", async () => {
@@ -210,5 +211,57 @@ test("store-specific reorder levels identify low and zero stock without cross-st
     await recordInventoryMovement(db, context, { productId: product.id, movementType: "purchase_receipt", quantityDeltaMicros: 3_000_000, idempotencyKey: `reorder-receive-${suffix}` });
     assert.equal((await listLowStockProducts(db, context)).length, 0);
     await assert.rejects(setInventoryReorderLevel(db, context, { productId: product.id, reorderPointMicros: -1 }));
+  } finally { await close(); }
+});
+
+
+test("physical stocktake snapshots, records variances and posts immutable adjustments atomically", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `stocktake-${suffix}@example.test`, displayName: "Stocktake Owner", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Stocktake Mart", storeName: "Main", storeCode: `SC-${suffix.slice(0, 5)}` });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const product = await createProduct(db, context, { sku: `COUNT-${suffix.slice(0, 6)}`, name: "Counted product", baseUnit: "each", sellingPriceMinor: 100 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000, idempotencyKey: `count-open-${suffix}` });
+    const started = await startInventoryCount(db, context, "Monthly cycle count");
+    assert.equal(started.count.status, "draft");
+    assert.equal(started.items.length, 1);
+    assert.equal(started.items[0].quantity, 5_000_000);
+    await assert.rejects(completeInventoryCount(db, context, started.count.id));
+    await recordInventoryCountItem(db, context, started.count.id, product.id, 7_000_000);
+    const completed = await completeInventoryCount(db, context, started.count.id);
+    assert.equal(completed.count.status, "completed");
+    assert.equal(completed.replayed, false);
+    const replay = await completeInventoryCount(db, context, started.count.id);
+    assert.equal(replay.replayed, true);
+    const [balance] = await db.select().from(inventoryBalances).where(sql`business_id = ${context.businessId} AND store_id = ${context.storeId} AND product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 7_000_000);
+    const movements = await db.select().from(inventoryMovements).where(sql`business_id = ${context.businessId} AND store_id = ${context.storeId} AND product_id = ${product.id}`);
+    assert.equal(movements.length, 2);
+    assert.equal(movements[1].movementType, "adjustment");
+    assert.equal(movements[1].quantityDeltaMicros, 2_000_000);
+    const detail = await getInventoryCount(db, context, started.count.id);
+    assert.equal(detail.items[0].varianceMicros, 2_000_000);
+  } finally { await close(); }
+});
+
+test("physical stocktake refuses to overwrite stock changed after snapshot", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `stale-count-${suffix}@example.test`, displayName: "Stale Count Owner", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Stale Count Mart", storeName: "Main", storeCode: `ST-${suffix.slice(0, 5)}` });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const product = await createProduct(db, context, { sku: `STALE-${suffix.slice(0, 6)}`, name: "Concurrent item", baseUnit: "each", sellingPriceMinor: 100 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 5_000_000, idempotencyKey: `stale-open-${suffix}` });
+    const started = await startInventoryCount(db, context);
+    await recordInventoryCountItem(db, context, started.count.id, product.id, 5_000_000);
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "sale", quantityDeltaMicros: -1_000_000, idempotencyKey: `stale-sale-${suffix}` });
+    await assert.rejects(completeInventoryCount(db, context, started.count.id), InventoryCountConflictError);
+    const [balance] = await db.select().from(inventoryBalances).where(sql`business_id = ${context.businessId} AND store_id = ${context.storeId} AND product_id = ${product.id}`);
+    assert.equal(balance.quantityMicros, 4_000_000);
   } finally { await close(); }
 });

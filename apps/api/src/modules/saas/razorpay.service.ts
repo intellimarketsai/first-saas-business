@@ -151,7 +151,11 @@ export function verifyRazorpayWebhookSignature(rawBody: Buffer, signature: strin
 }
 function addMonths(date: Date, months: number) {
   const next = new Date(date);
+  const day = next.getUTCDate();
+  next.setUTCDate(1);
   next.setUTCMonth(next.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  next.setUTCDate(Math.min(day, lastDay));
   return next;
 }
 export async function processRazorpayWebhook(db: any, input: {

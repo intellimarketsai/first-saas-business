@@ -48,6 +48,7 @@ import { getBusinessIntelligence, getDailySummary, ReportValidationError } from 
 import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
 import { getSubscriptionOverview, listSubscriptionPlans, listSubscriptionInvoices, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription, assertPlanCapacity, SubscriptionValidationError, SubscriptionConflictError } from "./modules/saas/subscription.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
+import { getSetupReadiness, saveSetupStep, updateBusinessProfile, SetupValidationError } from "./modules/setup/setup.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
   SupplierPayableConflictError, SupplierPayableValidationError
@@ -1594,6 +1595,52 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
     try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return await reactivateSubscription(database.db,context);}
     catch(error){return sendDomainError(reply,error);}
+  });
+
+  app.get("/setup/readiness", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return await getSetupReadiness(database.db, context);
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.put<{ Body: { businessType?: string | null; legalName?: string | null; phone?: string | null; email?: string | null; gstin?: string | null } }>("/business-profile", {
+    schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: {
+      businessType: { type: ["string", "null"], enum: ["supermarket", "grocery", "department_store", "convenience_store", "other", null] },
+      legalName: { type: ["string", "null"], maxLength: 180 }, phone: { type: ["string", "null"], maxLength: 24 },
+      email: { type: ["string", "null"], maxLength: 254 }, gstin: { type: ["string", "null"], maxLength: 15 }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { business: await updateBusinessProfile(database.db, context, request.body) };
+    } catch (error) {
+      if (error instanceof SetupValidationError) return reply.code(400).send({ error: error.message });
+      return sendDomainError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { stepKey: string }; Body: { payload: Record<string, unknown> } }>("/setup/steps/:stepKey", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["payload"], properties: {
+      payload: { type: "object", maxProperties: 20, additionalProperties: { type: ["string", "number", "boolean", "null"] } }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return await saveSetupStep(database.db, context, request.params.stepKey, request.body.payload);
+    } catch (error) {
+      if (error instanceof SetupValidationError) return reply.code(400).send({ error: error.message });
+      return sendDomainError(reply, error);
+    }
   });
 
   app.get("/business-context", async (request, reply) => {

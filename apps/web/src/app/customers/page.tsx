@@ -18,7 +18,7 @@ type CustomerProfile = {
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
 export default function CustomersPage() {
-  const { businessId, storeId, permissions } = useBusinessContext();
+  const { businessId, permissions } = useBusinessContext();
   const canWrite = permissions.includes("customers.write");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [selected, setSelected] = useState<CustomerProfile | null>(null);
@@ -33,7 +33,8 @@ export default function CustomersPage() {
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
     if (includeInactive) params.set("includeInactive", "true");
-    const result = await apiRequest<{ customers: Customer[] }>(`/customers${params.size ? `?${params.toString()}` : ""}`, { businessId });
+    const queryString = params.toString();
+    const result = await apiRequest<{ customers: Customer[] }>(`/customers${queryString ? `?${queryString}` : ""}`, { businessId });
     setCustomers(result.customers);
   }, [businessId, query, includeInactive]);
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load customers.")); }, [refresh]);

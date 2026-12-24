@@ -40,3 +40,4 @@ CREATE TABLE subscription_webhook_events (
 );
 CREATE INDEX subscription_webhook_events_status_idx
   ON subscription_webhook_events(processing_status, received_at);
+ALTER TABLE business_subscriptions ADD COLUMN provider_status TEXT;

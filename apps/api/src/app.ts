@@ -145,8 +145,9 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
   app.setErrorHandler((error, request, reply) => {
     request.log.error({ err: error }, "Unhandled API request error.");
-    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 500
-      ? error.statusCode : 500;
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    const status = statusCode && statusCode >= 400 && statusCode < 500
+      ? statusCode : 500;
     const message = status === 400 ? "The request is invalid." :
       status === 413 ? "The request payload is too large." :
       "The server could not complete the request.";

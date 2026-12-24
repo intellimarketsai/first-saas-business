@@ -45,6 +45,7 @@
 - Concurrency stress tests for stock deductions, POS checkout and cash drawer payouts; each asserts exact stock/cash invariants under simultaneous requests.
 - Immutable sale, sale-line, payment, return, refund, goods-receipt and inventory-movement records.
 - Supplier records and goods-receipt workflows with store-scoped receipt numbering, idempotency and atomic stock increases.
+- Purchase order workflow: create multi-line draft orders, approve/cancel guarded states, record expected delivery date and notes, track ordered/received/outstanding quantities, and receive partial deliveries against approved orders with atomic inventory ledger updates and PO status progression.
 - Supplier, goods-receipt, sale-return and refund HTTP routes.
 - Store-day opening/closing workflows using the store's timezone and one session per local business date.
 - Cash drawer event ledger with opening float, cash sale and cash refund events; checkout requires an open store day, and cash refunds cannot exceed recorded drawer cash.
@@ -79,7 +80,7 @@
 ## Known gaps — not production-ready
 - A real Supabase project and production secrets still need to be configured; password recovery and email-delivered team invitations are not implemented.
 - A shared pre-handler now authenticates every API route except liveness/readiness; verified identity is cached per request so route handlers do not repeat Supabase verification. Business/store context and permission checks remain explicit in route/service code, with representative tenant/store and role-denial integration tests.
-- No purchase orders, invoice line matching, supplier credits/debit notes, AP aging or supplier statement reconciliation.
+- Purchase orders support draft, approval, partial receipts, received/cancelled status and stock posting from approved orders. Invoice-to-PO/receipt line-level three-way matching, supplier credits/debit notes, AP aging and supplier statement reconciliation remain open.
 - No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
 - No COGS/margin calculations, inventory valuation, tax reporting or downloadable management reports.
 - No loyalty points, customer segmentation, marketing consent/preferences or PII retention/export workflows.
@@ -103,7 +104,7 @@
 ## Next vertical slices
 1. Expand authenticated HTTP integration tests across all business modules, role combinations and selected-store memberships.
 2. Consolidate business/store context resolution where route semantics allow, while retaining service-level permission checks and the shared authentication pre-handler.
-3. Add purchase orders, invoice line matching, supplier credits/debit notes and supplier statement reconciliation.
+3. Add invoice line matching, supplier credits/debit notes and supplier statement reconciliation.
 4. Add exchanges, provider refund integration and payment settlement reconciliation.
 5. Add employee shifts, cashier-specific tills, handovers and approval-controlled cash adjustments.
 6. Add loyalty/CRM consent policy, COGS, inventory valuation and downloadable management reports.

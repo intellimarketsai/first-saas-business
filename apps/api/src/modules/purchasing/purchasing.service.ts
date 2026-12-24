@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import {
   auditEvents, goodsReceiptItems, goodsReceipts, inventoryBalances,
-  inventoryMovements, products, storeCounters, suppliers
+  inventoryMovements, products, storeCounters, suppliers, purchaseOrders, purchaseOrderItems
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
@@ -64,7 +64,7 @@ export async function listSuppliers(db: any, context: RetailBusinessContext) {
 }
 
 export async function receiveGoods(db: any, context: RetailBusinessContext, input: {
-  supplierId: string; idempotencyKey: string;
+  supplierId: string; idempotencyKey: string; purchaseOrderId?: string | null;
   items: Array<{ productId: string; quantityMicros: number; unitCostMinor: number }>;
   receivedAt?: Date;
 }) {
@@ -93,7 +93,7 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
     return { productId: item.productId, quantityMicros: item.quantityMicros, unitCostMinor: item.unitCostMinor };
   });
   const fingerprint = createHash("sha256").update(JSON.stringify({
-    businessId: context.businessId, storeId, supplierId: input.supplierId, items
+    businessId: context.businessId, storeId, supplierId: input.supplierId, purchaseOrderId: input.purchaseOrderId ?? null, items
   })).digest("hex");
 
   return withStoreWriteLock(storeId, () => withSqliteWriteRetry<any>(() => db.transaction(async (tx: any) => {
@@ -118,6 +118,13 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
       eq(suppliers.isActive, true)
     )).limit(1);
     if (!supplier) throw new PurchaseValidationError("The supplier is not active in this business.");
+    let purchaseOrder: any = null; let purchaseOrderLines: any[] = [];
+    if (input.purchaseOrderId) {
+      [purchaseOrder] = await tx.select().from(purchaseOrders).where(and(eq(purchaseOrders.id,input.purchaseOrderId),eq(purchaseOrders.businessId,context.businessId),eq(purchaseOrders.storeId,storeId),eq(purchaseOrders.supplierId,input.supplierId))).limit(1);
+      if (!purchaseOrder || !["approved","partially_received"].includes(purchaseOrder.status)) throw new PurchaseValidationError("Goods can only be received against an approved, open purchase order for this supplier and store.");
+      purchaseOrderLines = await tx.select().from(purchaseOrderItems).where(and(eq(purchaseOrderItems.businessId,context.businessId),eq(purchaseOrderItems.storeId,storeId),eq(purchaseOrderItems.purchaseOrderId,purchaseOrder.id)));
+      for (const item of items) { const line=purchaseOrderLines.find((row)=>row.productId===item.productId); if(!line || item.quantityMicros>line.orderedQuantityMicros-line.receivedQuantityMicros) throw new PurchaseValidationError("Received quantity exceeds the outstanding quantity on the purchase order."); }
+    }
 
     const pricedItems = [];
     let totalCost = 0n;
@@ -151,7 +158,7 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
     const receiptNumber = `GR-${String(counter.currentValue).padStart(8, "0")}`;
     const [receipt] = await tx.insert(goodsReceipts).values({
       id: receiptId, businessId: context.businessId, storeId, supplierId: input.supplierId,
-      receiptNumber, receivedByUserId: context.userId, totalCostMinor,
+      purchaseOrderId: input.purchaseOrderId ?? null, receiptNumber, receivedByUserId: context.userId, totalCostMinor,
       idempotencyKey, requestFingerprint: fingerprint, receivedAt: now
     }).returning();
 
@@ -187,6 +194,11 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
       });
     }
 
+    if (purchaseOrder) {
+      for (const received of items) { const line=purchaseOrderLines.find((row)=>row.productId===received.productId)!; line.receivedQuantityMicros+=received.quantityMicros; await tx.update(purchaseOrderItems).set({receivedQuantityMicros:line.receivedQuantityMicros}).where(and(eq(purchaseOrderItems.businessId,context.businessId),eq(purchaseOrderItems.storeId,storeId),eq(purchaseOrderItems.purchaseOrderId,purchaseOrder.id),eq(purchaseOrderItems.productId,received.productId))); }
+      const complete=purchaseOrderLines.every((line)=>line.receivedQuantityMicros>=line.orderedQuantityMicros),partial=purchaseOrderLines.some((line)=>line.receivedQuantityMicros>0);
+      await tx.update(purchaseOrders).set({status:complete?"received":partial?"partially_received":"approved"}).where(and(eq(purchaseOrders.id,purchaseOrder.id),eq(purchaseOrders.businessId,context.businessId),eq(purchaseOrders.storeId,storeId)));
+    }
     const receiptLines = pricedItems.map((item) => ({ ...item, goodsReceiptId: receiptId }));
     await tx.insert(goodsReceiptItems).values(receiptLines);
     await tx.insert(auditEvents).values({

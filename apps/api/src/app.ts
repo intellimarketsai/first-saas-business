@@ -25,6 +25,7 @@ import {
   createSupplier, getGoodsReceipt, listGoodsReceipts, listSuppliers,
   PurchaseConflictError, PurchaseValidationError, receiveGoods
 } from "./modules/purchasing/purchasing.service.js";
+import { approvePurchaseOrder, cancelPurchaseOrder, createPurchaseOrder, listPurchaseOrders, PurchaseOrderConflictError, PurchaseOrderValidationError } from "./modules/purchasing/purchase-orders.service.js";
 import {
   createSaleReturn, createSaleVoid, listSaleReturns, SaleReturnConflictError, SaleReturnValidationError
 } from "./modules/sales/sales-return.service.js";
@@ -105,10 +106,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError) {
+  if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -734,7 +735,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
 
   app.post<{
     Body: {
-      supplierId: string; idempotencyKey: string;
+      supplierId: string; idempotencyKey: string; purchaseOrderId?: string | null;
       items: Array<{ productId: string; quantityMicros: number; unitCostMinor: number }>;
     };
   }>("/purchasing/receipts", {
@@ -744,6 +745,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
         required: ["supplierId", "idempotencyKey", "items"],
         properties: {
           supplierId: { type: "string", minLength: 1 },
+          purchaseOrderId: { type: ["string", "null"], minLength: 1 },
           idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
           items: {
             type: "array", minItems: 1, maxItems: 100,
@@ -1471,6 +1473,20 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       return sendDomainError(reply, error);
     }
   });
+
+
+  app.get("/purchasing/orders", async (request, reply) => {
+    const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);return{orders:await listPurchaseOrders(database.db,context)};}catch(error){return sendDomainError(reply,error);}
+  });
+  app.post<{Body:{supplierId:string;idempotencyKey:string;expectedDeliveryDate?:string|null;notes?:string|null;items:Array<{productId:string;quantityMicros:number;unitCostMinor:number}>}}>("/purchasing/orders",{
+    schema:{body:{type:"object",additionalProperties:false,required:["supplierId","idempotencyKey","items"],properties:{
+      supplierId:{type:"string",minLength:1},idempotencyKey:{type:"string",minLength:1,maxLength:160},expectedDeliveryDate:{type:["string","null"],pattern:"^\\\\d{4}-\\\\d{2}-\\\\d{2}$"},notes:{type:["string","null"],maxLength:1000},
+      items:{type:"array",minItems:1,maxItems:100,items:{type:"object",additionalProperties:false,required:["productId","quantityMicros","unitCostMinor"],properties:{productId:{type:"string",minLength:1},quantityMicros:{type:"integer",minimum:1},unitCostMinor:{type:"integer",minimum:0}}}}
+    }}}
+  },async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const result=await createPurchaseOrder(database.db,context,request.body);return reply.code(result.replayed?200:201).send(result);}catch(error){return sendDomainError(reply,error);}});
+  app.post<{Params:{orderId:string}}>("/purchasing/orders/:orderId/approve",async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const order=await approvePurchaseOrder(database.db,context,request.params.orderId);if(!order)return reply.code(404).send({error:"Purchase order not found."});return{order};}catch(error){return sendDomainError(reply,error);}});
+  app.post<{Params:{orderId:string}}>("/purchasing/orders/:orderId/cancel",async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const order=await cancelPurchaseOrder(database.db,context,request.params.orderId);if(!order)return reply.code(404).send({error:"Purchase order not found."});return{order};}catch(error){return sendDomainError(reply,error);}});
 
   return app;
 }

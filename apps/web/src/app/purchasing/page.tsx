@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/api";
 type Product = { id: string; name: string; sku: string };
 type Supplier = { id: string; name: string; phone: string | null; email: string | null };
 type Receipt = { id: string; supplierId: string; receiptNumber: string; totalCostMinor: number; receivedAt: number };
+type PurchaseOrder = { id:string;orderNumber:string;supplierId:string;supplierName:string;status:string;expectedDeliveryDate:string|null;totalCostMinor:number;items:Array<{id:string;productId:string;productNameSnapshot:string;orderedQuantityMicros:number;receivedQuantityMicros:number;unitCostMinor:number}> };
 type SupplierInvoice = { id: string; supplierId: string; supplierName: string; invoiceNumber: string; totalMinor: number; paidMinor: number; balanceDueMinor: number; dueDate: string | null; goodsReceiptId: string | null };
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 
@@ -15,7 +16,7 @@ export default function PurchasingPage() {
   const { businessId, storeId, permissions } = useBusinessContext();
   const canManage = permissions.includes("purchasing.manage");
   const [products, setProducts] = useState<Product[]>([]); const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]); const [orders,setOrders]=useState<PurchaseOrder[]>([]);
   const [invoices, setInvoices] = useState<SupplierInvoice[]>([]);
   const [invoiceSupplierId, setInvoiceSupplierId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -28,18 +29,18 @@ export default function PurchasingPage() {
   const [paymentReference, setPaymentReference] = useState("");
   const [supplierName, setSupplierName] = useState(""); const [supplierPhone, setSupplierPhone] = useState("");
   const [supplierId, setSupplierId] = useState(""); const [productId, setProductId] = useState("");
-  const [qty, setQty] = useState("1"); const [unitCost, setUnitCost] = useState("");
+  const [qty, setQty] = useState("1"); const [unitCost, setUnitCost] = useState(""); const [poQty,setPoQty]=useState("1"); const [poUnitCost,setPoUnitCost]=useState(""); const [poDeliveryDate,setPoDeliveryDate]=useState(""); const [selectedOrderId,setSelectedOrderId]=useState("");
   const [error, setError] = useState(""); const [loading, setLoading] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId || !canManage) return;
-    const [p, s, r, invoiceResult] = await Promise.all([
+    const [p, s, r, invoiceResult, orderResult] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ suppliers: Supplier[] }>("/suppliers", { businessId }),
       apiRequest<{ receipts: Receipt[] }>("/purchasing/receipts", { businessId, storeId }),
-      apiRequest<{ invoices: SupplierInvoice[] }>("/supplier-invoices", { businessId, storeId })
+      apiRequest<{ invoices: SupplierInvoice[] }>("/supplier-invoices", { businessId, storeId }), apiRequest<{orders:PurchaseOrder[]}>("/purchasing/orders",{businessId,storeId})
     ]);
-    setProducts(p.products); setSuppliers(s.suppliers); setReceipts(r.receipts); setInvoices(invoiceResult.invoices);
+    setProducts(p.products); setSuppliers(s.suppliers); setReceipts(r.receipts); setInvoices(invoiceResult.invoices); setOrders(orderResult.orders);
     if (!invoiceSupplierId && s.suppliers[0]) setInvoiceSupplierId(s.suppliers[0].id);
     const openInvoices = invoiceResult.invoices.filter((invoice) => invoice.balanceDueMinor > 0);
     if (!openInvoices.some((invoice) => invoice.id === paymentInvoiceId)) {
@@ -66,7 +67,7 @@ export default function PurchasingPage() {
       await apiRequest("/purchasing/receipts", {
         method: "POST", businessId, storeId,
         body: {
-          supplierId, idempotencyKey: crypto.randomUUID(),
+          supplierId, purchaseOrderId:selectedOrderId || null, idempotencyKey: crypto.randomUUID(),
           items: [{ productId, quantityMicros: Math.round(Number(qty) * 1_000_000), unitCostMinor: Math.round(Number(unitCost) * 100) }]
         }
       });
@@ -74,6 +75,10 @@ export default function PurchasingPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to receive goods."); }
     finally { setLoading(false); }
   }
+
+
+  async function createOrder(event:FormEvent){event.preventDefault();setError("");setLoading(true);try{await apiRequest("/purchasing/orders",{method:"POST",businessId,storeId,body:{supplierId,expectedDeliveryDate:poDeliveryDate||null,idempotencyKey:crypto.randomUUID(),items:[{productId,quantityMicros:Math.round(Number(poQty)*1_000_000),unitCostMinor:Math.round(Number(poUnitCost)*100)}]}});setPoQty("1");setPoUnitCost("");setPoDeliveryDate("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to create purchase order.");}finally{setLoading(false);}}
+  async function approveOrder(id:string){setError("");setLoading(true);try{await apiRequest(`/purchasing/orders/${id}/approve`,{method:"POST",businessId,storeId});await refresh();}catch(e){setError(e instanceof Error?e.message:"Unable to approve purchase order.");}finally{setLoading(false);}}
 
   async function createInvoice(event: FormEvent) {
     event.preventDefault(); setError(""); setLoading(true);
@@ -111,7 +116,14 @@ export default function PurchasingPage() {
         <label className="field"><span>Phone (optional)</span><input value={supplierPhone} onChange={(e) => setSupplierPhone(e.target.value)} /></label>
         <button className="secondary-button full-width" disabled={loading}>Save supplier</button>
       </form>
-      <div className="divider-line" /><div className="eyebrow">RECEIVE STOCK</div><h2>New goods receipt</h2><form onSubmit={receive}>
+      <div className="divider-line" /><div className="eyebrow">PURCHASE ORDERS</div><h2>Create purchase order</h2><form onSubmit={createOrder}>
+        <label className="field"><span>Supplier</span><select required value={supplierId} onChange={(e)=>setSupplierId(e.target.value)}><option value="">Select supplier</option>{suppliers.map((s)=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label className="field"><span>Product</span><select required value={productId} onChange={(e)=>setProductId(e.target.value)}><option value="">Select product</option>{products.map((p)=><option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+        <div className="form-row"><label className="field"><span>Order quantity</span><input type="number" min="0.001" step="0.001" required value={poQty} onChange={(e)=>setPoQty(e.target.value)}/></label><label className="field"><span>Unit cost (₹)</span><input type="number" min="0" step="0.01" required value={poUnitCost} onChange={(e)=>setPoUnitCost(e.target.value)}/></label></div>
+        <label className="field"><span>Expected delivery</span><input type="date" value={poDeliveryDate} onChange={(e)=>setPoDeliveryDate(e.target.value)}/></label><button className="secondary-button full-width" disabled={loading||!supplierId||!productId}>Save draft purchase order</button>
+      </form><div className="divider-line"/><div className="eyebrow">PURCHASE ORDER REGISTER</div>
+      {orders.length?orders.map((o)=><div className="receipt-meta" key={o.id}><div><strong>{o.orderNumber}</strong><small>{o.supplierName} · {o.status.replace("_"," ")} · {money(o.totalCostMinor)}</small><small>{o.items.map((i)=>`${i.productNameSnapshot} ${(i.receivedQuantityMicros/1_000_000).toFixed(3)}/${(i.orderedQuantityMicros/1_000_000).toFixed(3)}`).join(" · ")}</small></div>{o.status==="draft"&&<button type="button" className="secondary-button" disabled={loading} onClick={()=>approveOrder(o.id)}>Approve</button>}</div>):<p className="helper-text">No purchase orders yet.</p>}
+      <div className="divider-line" /><div className="eyebrow">RECEIVE STOCK</div><h2>New goods receipt</h2><form onSubmit={receive}><label className="field"><span>Against purchase order (optional)</span><select value={selectedOrderId} onChange={(e)=>{const id=e.target.value;setSelectedOrderId(id);const order=orders.find((o)=>o.id===id);if(order){setSupplierId(order.supplierId);const line=order.items.find((i)=>i.receivedQuantityMicros<i.orderedQuantityMicros);if(line){setProductId(line.productId);setQty(((line.orderedQuantityMicros-line.receivedQuantityMicros)/1_000_000).toString());setUnitCost((line.unitCostMinor/100).toFixed(2));}}}}><option value="">Direct receipt (no PO)</option>{orders.filter((o)=>["approved","partially_received"].includes(o.status)).map((o)=><option key={o.id} value={o.id}>{o.orderNumber} · {o.supplierName}</option>)}</select></label>
         <label className="field"><span>Supplier</span><select required value={supplierId} onChange={(e) => setSupplierId(e.target.value)}><option value="">Select supplier</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <label className="field"><span>Product</span><select required value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
         <div className="form-row"><label className="field"><span>Quantity</span><input type="number" min="0.001" step="0.001" required value={qty} onChange={(e) => setQty(e.target.value)} /></label><label className="field"><span>Unit cost (₹)</span><input type="number" min="0" step="0.01" required value={unitCost} onChange={(e) => setUnitCost(e.target.value)} /></label></div>

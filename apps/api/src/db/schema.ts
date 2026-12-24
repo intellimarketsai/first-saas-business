@@ -367,6 +367,7 @@ export const goodsReceipts = sqliteTable("goods_receipts", {
   businessId: text("business_id").notNull(),
   storeId: text("store_id").notNull(),
   supplierId: text("supplier_id").notNull(),
+  purchaseOrderId: text("purchase_order_id"),
   receiptNumber: text("receipt_number").notNull(),
   receivedByUserId: text("received_by_user_id").references(() => users.id, { onDelete: "set null" }),
   totalCostMinor: integer("total_cost_minor").notNull(),
@@ -745,6 +746,28 @@ export const inventoryCountItems = sqliteTable("inventory_count_items", {
   index("inventory_count_items_count_idx").on(table.businessId, table.storeId, table.countId)
 ]);
 
+
+export const purchaseOrders = sqliteTable("purchase_orders", {
+ id:text("id").primaryKey(),businessId:text("business_id").notNull(),storeId:text("store_id").notNull(),supplierId:text("supplier_id").notNull(),orderNumber:text("order_number").notNull(),
+ status:text("status",{enum:["draft","approved","partially_received","received","cancelled"]}).notNull().default("draft"),
+ expectedDeliveryDate:text("expected_delivery_date"),notes:text("notes"),totalCostMinor:integer("total_cost_minor").notNull(),idempotencyKey:text("idempotency_key").notNull(),requestFingerprint:text("request_fingerprint").notNull(),
+ createdByUserId:text("created_by_user_id").references(()=>users.id,{onDelete:"set null"}),approvedByUserId:text("approved_by_user_id").references(()=>users.id,{onDelete:"set null"}),createdAt:createdAt(),approvedAt:integer("approved_at",{mode:"timestamp_ms"})
+},(table)=>[
+ uniqueIndex("purchase_orders_business_id_unique").on(table.businessId,table.id),uniqueIndex("purchase_orders_business_store_id_unique").on(table.businessId,table.storeId,table.id),uniqueIndex("purchase_orders_number_unique").on(table.businessId,table.storeId,table.orderNumber),uniqueIndex("purchase_orders_idempotency_unique").on(table.businessId,table.idempotencyKey),
+ foreignKey({name:"purchase_orders_store_fk",columns:[table.businessId,table.storeId],foreignColumns:[stores.businessId,stores.id]}).onDelete("restrict"),
+ foreignKey({name:"purchase_orders_supplier_fk",columns:[table.businessId,table.supplierId],foreignColumns:[suppliers.businessId,suppliers.id]}).onDelete("restrict"),
+ index("purchase_orders_store_status_idx").on(table.businessId,table.storeId,table.status,table.createdAt)
+]);
+export const purchaseOrderItems = sqliteTable("purchase_order_items",{
+ id:text("id").primaryKey(),businessId:text("business_id").notNull(),storeId:text("store_id").notNull(),purchaseOrderId:text("purchase_order_id").notNull(),productId:text("product_id").notNull(),
+ productSkuSnapshot:text("product_sku_snapshot").notNull(),productNameSnapshot:text("product_name_snapshot").notNull(),orderedQuantityMicros:integer("ordered_quantity_micros").notNull(),receivedQuantityMicros:integer("received_quantity_micros").notNull().default(0),unitCostMinor:integer("unit_cost_minor").notNull(),lineCostMinor:integer("line_cost_minor").notNull(),createdAt:createdAt()
+},(table)=>[
+ uniqueIndex("purchase_order_items_order_product_unique").on(table.businessId,table.storeId,table.purchaseOrderId,table.productId),
+ foreignKey({name:"purchase_order_items_order_fk",columns:[table.businessId,table.storeId,table.purchaseOrderId],foreignColumns:[purchaseOrders.businessId,purchaseOrders.storeId,purchaseOrders.id]}).onDelete("restrict"),
+ foreignKey({name:"purchase_order_items_product_fk",columns:[table.businessId,table.productId],foreignColumns:[products.businessId,products.id]}).onDelete("restrict"),
+ index("purchase_order_items_order_idx").on(table.businessId,table.storeId,table.purchaseOrderId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -754,5 +777,5 @@ export const schema = {
   saleReturns, saleReturnItems, saleRefunds,
   storeDaySessions, cashDrawerEvents,
   storeOperatingSchedules, expenses, customers,
-  supplierInvoices, supplierInvoicePayments
+  supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems
 };

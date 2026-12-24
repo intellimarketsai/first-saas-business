@@ -30,7 +30,7 @@ try {
   const appliedResult = await client.execute("SELECT id FROM __app_migrations");
   const applied = new Set(appliedResult.rows.map((row) => String(row.id)));
   const migrationFiles = (await readdir(migrationsFolder))
-    .filter((file) => /^\\d+_[a-z0-9_]+\\.sql$/i.test(file))
+    .filter((file) => /^\d+_[a-z0-9_]+\.sql$/i.test(file))
     .sort();
 
   for (const file of migrationFiles) {

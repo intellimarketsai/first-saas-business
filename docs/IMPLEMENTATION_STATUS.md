@@ -208,3 +208,17 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - No vendor credentials, payment gateway, accounting sync, ecommerce sync, logistics booking, WhatsApp messaging, signed webhook processing or provider-specific OAuth flows are activated. The provider catalogue is a configuration registry, not a live connector.
 - No generic hardware discovery, raw ESC/POS/local bridge daemon, serial scale reader, customer-display transport or payment-terminal command channel is shipped. Hardware online state confirms heartbeat only, not device function.
 - Production rollout still needs vendor-specific adapter implementations, secret-manager references, webhook signature verification, sandbox certification, retry/idempotency policies and device compatibility testing.
+
+
+## Part 15 — Reliability, security & operations
+- Fixed the production migration runner's SQL filename matcher and added an integration test that executes the actual compiled runner against a fresh libSQL database, asserts every migration is recorded and representative final tables exist, then reruns it to prove replay safety.
+- Hardened API logging with redaction for bearer authorization, cookies, device pairing headers and response cookies. Added request-ID response correlation, Permissions-Policy, Cross-Origin-Resource-Policy, X-Permitted-Cross-Domain-Policies and DNS-prefetch controls; production responses add HSTS for HTTPS deployments.
+- Extended HTTP tests to assert security headers and production HSTS behavior.
+- Added an operational runbook covering liveness vs readiness, graceful shutdown, deployment sequencing, least-privilege/security controls, migration discipline, backup/restore drills, monitoring, incident response and release gates.
+- Existing controls retained: server-side Supabase token verification, verified-email gate, tenant/store membership authorization, RBAC, audited mutations, bounded payloads/timeouts, explicit CORS, generic error responses, health/readiness endpoints and SIGINT/SIGTERM graceful shutdown.
+
+### Part 15 boundaries
+- Production hosting, TLS/WAF, secret-manager provisioning, distributed rate limiting, automated backup/PITR configuration, restore drills, monitoring/alerting, SIEM/on-call and approved RPO/RTO are infrastructure/operator tasks and are not provisioned by repository code.
+- Rate limiting remains in-memory per API process. HSTS assumes HTTPS is enforced by the production ingress.
+- Readiness checks database reachability only; it does not verify Supabase, all modules or provider adapters.
+- The product remains unsuitable for live retail transactions until production configuration, backups/restore, monitoring, offline/multi-counter controls, payment/provider certification and domain-specific finance/tax validation are complete.

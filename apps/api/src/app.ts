@@ -138,7 +138,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     return databasePromise;
   };
   const app = Fastify({
-    logger: process.env.NODE_ENV !== "test",
+    logger: process.env.NODE_ENV !== "test" ? {
+      redact: {
+        paths: ["req.headers.authorization", "req.headers.cookie", "req.headers.x-device-token", `res.headers["set-cookie"]`],
+        censor: "[REDACTED]"
+      }
+    } : false,
     bodyLimit: 1_048_576,
     requestTimeout: 30_000
   });
@@ -178,6 +183,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("X-Frame-Options", "DENY");
     reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    reply.header("X-Permitted-Cross-Domain-Policies", "none");
+    reply.header("X-DNS-Prefetch-Control", "off");
+    reply.header("Cross-Origin-Resource-Policy", "same-site");
+    reply.header("X-Request-Id", _request.id);
+    if (process.env.NODE_ENV === "production") {
+      reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     return payload;
   });
   app.addHook("preHandler", async (request, reply) => {

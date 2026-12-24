@@ -128,6 +128,10 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
       assert.equal(allowedRead.headers["x-content-type-options"], "nosniff");
       assert.equal(allowedRead.headers["x-frame-options"], "DENY");
       assert.equal(allowedRead.headers["referrer-policy"], "no-referrer");
+      assert.equal(allowedRead.headers["permissions-policy"], "camera=(), microphone=(), geolocation=()");
+      assert.equal(allowedRead.headers["x-permitted-cross-domain-policies"], "none");
+      assert.equal(allowedRead.headers["cross-origin-resource-policy"], "same-site");
+      assert.ok(allowedRead.headers["x-request-id"]);
 
       const deniedWrite = await app.inject({
         method: "POST", url: "/products",
@@ -202,5 +206,21 @@ test("CORS only grants the configured local development origin", async () => {
     assert.equal(denied.headers["access-control-allow-origin"], undefined);
   } finally {
     await app.close();
+  }
+});
+
+
+test("production responses include HSTS", async () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  const productionApp = buildApp();
+  try {
+    await productionApp.ready();
+    const response = await productionApp.inject({ method: "GET", url: "/health" });
+    assert.equal(response.headers["strict-transport-security"], "max-age=31536000; includeSubDomains");
+  } finally {
+    await productionApp.close();
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
   }
 });

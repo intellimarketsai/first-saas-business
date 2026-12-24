@@ -8,6 +8,7 @@ import { apiRequest } from "@/lib/api";
 type Product = { id: string; name: string; sku: string; baseUnit: string };
 type Balance = { productId: string; quantityMicros: number; updatedAt: number };
 type Movement = { id: string; productId: string; movementType: string; quantityDeltaMicros: number; unitCostMinor: number | null; createdAt: number };
+type Store = { id: string; name: string; code: string };
 const quantity = (micros: number) => (micros / 1_000_000).toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export default function InventoryPage() {
@@ -16,6 +17,12 @@ export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
+  const [stores, setStores] = useState<Store[]>([]);
+  const [transferProductId, setTransferProductId] = useState("");
+  const [destinationStoreId, setDestinationStoreId] = useState("");
+  const [transferQty, setTransferQty] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferring, setTransferring] = useState(false);
   const [productId, setProductId] = useState("");
   const [movementType, setMovementType] = useState("adjustment");
   const [direction, setDirection] = useState("increase");
@@ -27,17 +34,27 @@ export default function InventoryPage() {
 
   const refresh = useCallback(async () => {
     if (!businessId || !storeId) return;
-    const [productResult, balanceResult, movementResult] = await Promise.all([
+    const [productResult, balanceResult, movementResult, storeResult] = await Promise.all([
       apiRequest<{ products: Product[] }>("/products", { businessId }),
       apiRequest<{ balances: Balance[] }>("/inventory/balances", { businessId, storeId }),
-      apiRequest<{ movements: Movement[] }>("/inventory/movements", { businessId, storeId })
+      apiRequest<{ movements: Movement[] }>("/inventory/movements", { businessId, storeId }),
+      apiRequest<{ stores: Store[] }>(`/businesses/${businessId}/stores`, { businessId })
     ]);
-    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements);
+    setProducts(productResult.products); setBalances(balanceResult.balances); setMovements(movementResult.movements); setStores(storeResult.stores.filter((store) => store.id !== storeId));
     if (!productId && productResult.products[0]) setProductId(productResult.products[0].id);
   }, [businessId, storeId, productId]);
 
   useEffect(() => { refresh().catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to load inventory.")); }, [refresh]);
   const names = new Map(products.map((product) => [product.id, product.name]));
+
+  async function recordTransfer(event: FormEvent) {
+    event.preventDefault(); setError(""); setTransferring(true);
+    try {
+      await apiRequest("/inventory/transfers", { method: "POST", businessId, storeId, body: { productId: transferProductId, destinationStoreId, quantityMicros: Math.round(Number(transferQty) * 1_000_000), idempotencyKey: crypto.randomUUID(), note: transferNote || null } });
+      setTransferQty(""); setTransferNote(""); await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to transfer stock."); }
+    finally { setTransferring(false); }
+  }
 
   async function recordMovement(event: FormEvent) {
     event.preventDefault(); setError(""); setSaving(true);
@@ -70,6 +87,15 @@ export default function InventoryPage() {
         <button className="primary-button" disabled={saving || !products.length}>{saving ? "Recording…" : "Record movement"}</button>
       </form></section>}
       <div className="inventory-data">
+    {canAdjust && stores.length > 0 && <section className="panel form-panel"><div className="eyebrow">MULTI-STORE OPERATIONS</div><h2>Transfer stock to another store</h2><form onSubmit={recordTransfer}>
+      <label className="field"><span>Product</span><select required value={transferProductId} onChange={(e) => setTransferProductId(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select></label>
+      <label className="field"><span>Destination store</span><select required value={destinationStoreId} onChange={(e) => setDestinationStoreId(e.target.value)}><option value="">Select destination</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name} · {store.code}</option>)}</select></label>
+      <label className="field"><span>Quantity</span><input type="number" min="0.001" step="0.001" required value={transferQty} onChange={(e) => setTransferQty(e.target.value)} /></label>
+      <label className="field"><span>Transfer note</span><input value={transferNote} onChange={(e) => setTransferNote(e.target.value)} maxLength={1000} /></label>
+      <button className="primary-button" disabled={transferring || !transferProductId || !destinationStoreId}>{transferring ? "Transferring…" : "Transfer stock"}</button>
+      <p className="muted">Both store balances and paired stock-ledger entries update in one transaction. Transfers cannot create negative source stock.</p>
+    </form></section>}
+    
     <div className="metric-grid"><div className="metric-card"><span>Tracked products</span><strong>{balances.length}</strong></div><div className="metric-card"><span>Stock movement records</span><strong>{movements.length}</strong></div><div className="metric-card"><span>Store</span><strong className="metric-text">{storeId ? "Selected" : "—"}</strong></div></div>
     <section className="panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT STOCK</div><h2>Stock balances</h2></div><button className="secondary-button" onClick={() => refresh().catch((e) => setError(e.message))}>Refresh</button></div>
       {balances.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>On hand</th><th>Last updated</th></tr></thead><tbody>{balances.map((balance) => { const product = products.find((p) => p.id === balance.productId); return <tr key={balance.productId}><td><strong>{names.get(balance.productId) || balance.productId}</strong></td><td>{product?.sku || "—"}</td><td>{quantity(balance.quantityMicros)} {product?.baseUnit || ""}</td><td>{new Date(balance.updatedAt).toLocaleString()}</td></tr>; })}</tbody></table></div> : <div className="empty-state"><h3>No stock balances</h3><p>Receive stock from a supplier or record an opening stock movement.</p></div>}

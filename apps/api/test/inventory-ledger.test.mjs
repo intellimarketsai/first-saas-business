@@ -8,6 +8,7 @@ import {
   createProduct, createProductCategory, findProductByBarcode, InsufficientStockError,
   InventoryConflictError, listProductCategories, listProducts, recordInventoryMovement, updateProduct
 } from "../dist/modules/inventory/inventory.service.js";
+import { transferInventory } from "../dist/modules/inventory/inventory-transfer.service.js";
 import { auditEvents, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
 
 test("product catalogue and inventory ledger preserve stock, idempotency and tenant boundaries", async () => {
@@ -152,4 +153,36 @@ test("concurrent stock deductions never oversell or lose inventory movements", a
   } finally {
     await close();
   }
+});
+
+
+test("inter-store inventory transfer is atomic, balanced and idempotent", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: `transfer-${suffix}@example.test`, displayName: "Transfer Owner", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Transfer Mart", storeName: "Source", storeCode: `TS-${suffix.slice(0, 5)}` });
+    const source = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const { createStore } = await import("../dist/modules/business/business.service.js");
+    const destinationStore = await createStore(db, source, { code: `TD-${suffix.slice(0, 5)}`, name: "Destination" });
+    const destination = await resolveBusinessContext(db, { userId, businessId: source.businessId, storeId: destinationStore.id });
+    const product = await createProduct(db, source, { sku: `TR-${suffix.slice(0, 6)}`, name: "Transfer item", baseUnit: "each", sellingPriceMinor: 100 });
+    await recordInventoryMovement(db, source, { productId: product.id, movementType: "opening", quantityDeltaMicros: 7_000_000, idempotencyKey: `transfer-open-${suffix}` });
+    const input = { productId: product.id, quantityMicros: 3_000_000, idempotencyKey: `transfer-${suffix}`, note: "Branch replenishment" };
+    const moved = await transferInventory(db, source, destination, input);
+    assert.equal(moved.sourceBalance.quantityMicros, 4_000_000);
+    assert.equal(moved.destinationBalance.quantityMicros, 3_000_000);
+    assert.equal(moved.outbound.movementType, "transfer_out");
+    assert.equal(moved.inbound.movementType, "transfer_in");
+    const replay = await transferInventory(db, source, destination, input);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.transferId, moved.transferId);
+    assert.equal(replay.sourceBalance.quantityMicros, 4_000_000);
+    await assert.rejects(transferInventory(db, source, destination, { ...input, quantityMicros: 2_000_000 }), InventoryConflictError);
+    await assert.rejects(transferInventory(db, source, destination, { ...input, idempotencyKey: `oversized-${suffix}`, quantityMicros: 9_000_000 }), InsufficientStockError);
+    const movements = await db.select().from(inventoryMovements).where(sql`business_id = ${source.businessId} AND product_id = ${product.id}`);
+    assert.equal(movements.reduce((sum, row) => sum + row.quantityDeltaMicros, 0), 7_000_000);
+    assert.equal(movements.length, 3);
+  } finally { await close(); }
 });

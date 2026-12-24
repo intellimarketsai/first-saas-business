@@ -105,7 +105,7 @@ export async function createBusinessWorkspace(db: any, input: {
       createdByUserId: owner.id, currencyCode: values.currencyCode, timeZone: values.timeZone
     }).returning();
 
-    await tx.insert(businessSubscriptions).values({ id: randomUUID(), businessId, planId: "plan_starter", status: "active", startsAt: now });
+    await tx.insert(businessSubscriptions).values({ id: randomUUID(), businessId, planId: "plan_starter", status: "expired", startsAt: now });
 
     const [store] = await tx.insert(stores).values({
       id: storeId, businessId, code: values.storeCode, name: values.storeName, timeZone: values.timeZone

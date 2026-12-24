@@ -72,7 +72,7 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
       assert.equal(missingToken.statusCode, 401);
       const protectedBusinessListing = await app.inject({ method: "GET", url: "/businesses" });
       assert.equal(protectedBusinessListing.statusCode, 401);
-      const protectedInvitation = await app.inject({ method: "POST", url: "/team/invitations", payload: {} });
+      const protectedInvitation = await app.inject({ method: "POST", url: "/team/invitations", payload: { email: "new-employee@example.test", roleKey: "cashier", storeAccessMode: "all_stores" } });
       assert.equal(protectedInvitation.statusCode, 401);
 
       const invalidToken = await app.inject({

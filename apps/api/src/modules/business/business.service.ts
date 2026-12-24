@@ -52,7 +52,7 @@ export async function syncSupabaseIdentity(db: any, identity: VerifiedIdentity) 
         await tx.insert(auditEvents).values({
           id: randomUUID(), businessId: pending.businessId, actorUserId: identity.id,
           action: "team.invitation_accepted", entityType: "membership", entityId: pending.id,
-          metadata: { email: identity.email }
+          metadata: {}
         });
       }
     }

@@ -188,7 +188,7 @@ export async function inviteTeamMember(db: any, context: RetailBusinessContext, 
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "team.member_invited", entityType: "membership", entityId: membershipId,
-      metadata: { invitedEmail: email, roleKey, storeAccessMode: input.storeAccessMode, storeIds }
+      metadata: { invitedUserId: user.id, roleKey, storeAccessMode: input.storeAccessMode, storeIds }
     });
     return { membership, user: { id: user.id, email: user.email, displayName: user.displayName }, roleKey, invitationSent: true };
   });

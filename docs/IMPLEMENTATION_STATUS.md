@@ -82,7 +82,7 @@
 - A shared pre-handler now authenticates every API route except liveness/readiness; verified identity is cached per request so route handlers do not repeat Supabase verification. Business/store context and permission checks remain explicit in route/service code, with representative tenant/store and role-denial integration tests.
 - Purchase orders support draft, approval, partial receipts, received/cancelled status and stock posting from approved orders. Invoice-to-PO/receipt line-level three-way matching, supplier credits/debit notes, AP aging and supplier statement reconciliation remain open.
 - No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
-- No COGS/margin calculations, inventory valuation, tax reporting or downloadable management reports.
+- Inventory valuation (FIFO/weighted average), posted accounting COGS, statutory tax reporting and scheduled/custom report exports remain open. The BI report provides an explicitly labelled management estimate from sale-time unit-cost snapshots and a CSV export.
 - No loyalty points, customer segmentation, marketing consent/preferences or PII retention/export workflows.
 - No employee shifts, cashier-specific tills or shift handover workflow.
 - Sale voids are implemented as immutable reversal records; exchanges, provider-side refunds, settlement reconciliation and refund approval workflows remain open.
@@ -151,3 +151,20 @@ Do not use this scaffold for live retail transactions until the remaining securi
 
 ### Part 10 boundaries
 - Employee attendance, shifts/rosters, cashier till assignment and handover, payroll, leave, biometric devices, statutory HR compliance and custom role/permission designer remain separate future slices. Existing fixed system roles are reassigned but their permission matrix is not edited by this module.
+
+
+## Part 11 — Reports & business intelligence
+- Added a business intelligence API with date-range validation (maximum 366 days), current-store or all-accessible-store scope, and store membership enforcement. Store-local time zones determine date boundaries and trend buckets.
+- Sales analytics: transaction count, gross sales, refunds, net sales, discounts, tax collected/refunded, net revenue excluding tax and average basket value.
+- Management margin estimate: sale-time unit-cost snapshot COGS, restocked-return cost reversal, estimated gross profit/margin and estimated operating contribution after recorded expenses. Explicitly not statutory profit or posted accounting COGS.
+- Performance analysis: daily sales trend, payment-method collected/refunded mix, top products by net sales, identified/repeat/anonymous customer activity and per-store comparisons.
+- Operations intelligence: current stock snapshot, low-stock/out-of-stock counts, open purchase-order remaining value and current supplier invoice outstanding balances.
+- Added Reports & BI navigation and dashboard page with date/scope filters, KPI cards, trend visualization, product/store tables, inventory/purchasing indicators and CSV export.
+- Added tests for two-store aggregation, selected-store scope, sales/cost/expense calculations, stock snapshot, date-range limit and permission denial.
+- No new database migration; reports are read models over existing transactional ledgers.
+
+### Part 11 boundaries
+- Historical inventory valuation and stock-at-period-end are not available; inventory indicators are current snapshots.
+- Estimated gross profit uses sale-time product cost snapshots; no FIFO/weighted-average valuation, posted COGS, or statutory P&L replacement.
+- Supplier invoice outstanding is a current snapshot, while purchase orders are filtered by creation date.
+- Forecasting, anomaly detection, custom report builder, scheduled email delivery, dashboards with saved widgets and analytical warehouse/TiDB remain future work.

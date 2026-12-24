@@ -37,7 +37,7 @@ import {
 import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
 import { AccountingConflictError, AccountingValidationError, createJournalEntry, getBalanceSheet, getGeneralLedger, getProfitAndLoss, getTrialBalance, listJournalEntries, listLedgerAccounts, reverseJournalEntry } from "./modules/finance/accounting.service.js";
 import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
-import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
+import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
@@ -1251,6 +1251,32 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     }
   });
 
+
+  app.get<{ Querystring: { from?: string; to?: string; scope?: "current_store" | "accessible_stores" } }>("/reports/business-intelligence", {
+    schema: {
+      querystring: {
+        type: "object", additionalProperties: false,
+        required: ["from", "to"],
+        properties: {
+          from: { type: "string", pattern: "^\\\\d{4}-\\\\d{2}-\\\\d{2}$" },
+          to: { type: "string", pattern: "^\\\\d{4}-\\\\d{2}-\\\\d{2}$" },
+          scope: { type: "string", enum: ["current_store", "accessible_stores"] }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { report: await getBusinessIntelligence(database.db, context, {
+        from: request.query.from!, to: request.query.to!, scope: request.query.scope
+      }) };
+    } catch (error) {
+      return sendDomainError(reply, error);
+    }
+  });
 
   app.get<{ Querystring: { date?: string } }>("/reports/daily-summary", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);

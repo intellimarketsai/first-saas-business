@@ -7,7 +7,7 @@ import { apiRequest } from "@/lib/api";
 
 type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; taxRateBps: number; isActive: boolean };
 type Customer = { id: string; name: string; phone: string | null };
-type CartLine = { product: Product; quantityMicros: number };
+type CartLine = { product: Product; quantityMicros: number; discountMinor: number };
 type PaymentLine = { method: string; amountMinor: number; cashReceivedMinor?: number };
 type InventoryBalance = { productId: string; quantityMicros: number };
 type ReceiptData = {
@@ -71,7 +71,8 @@ export default function PosPage() {
 
   const total = useMemo(() => cart.reduce((sum, line) => {
     const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000);
-    return sum + gross + roundHalfUp(gross * line.product.taxRateBps, 10_000);
+    const taxable = gross - line.discountMinor;
+    return sum + taxable + roundHalfUp(taxable * line.product.taxRateBps, 10_000);
   }, 0), [cart]);
   const paymentTotal = useMemo(() => payments.reduce((sum, payment) => sum + payment.amountMinor, 0), [payments]);
   const paymentDifference = total - paymentTotal;
@@ -94,7 +95,7 @@ export default function PosPage() {
       setCart((current) => {
         const existing = current.find((line) => line.product.id === product.id);
         if (existing) return current.map((line) => line.product.id === product.id ? { ...line, quantityMicros: line.quantityMicros + 1_000_000 } : line);
-        return [...current, { product, quantityMicros: 1_000_000 }];
+        return [...current, { product, quantityMicros: 1_000_000, discountMinor: 0 }];
       });
       setBarcode("");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Barcode was not found."); }
@@ -114,7 +115,7 @@ export default function PosPage() {
     setCart((current) => {
       const existing = current.find((line) => line.product.id === product.id);
       if (existing) return current.map((line) => line.product.id === product.id ? { ...line, quantityMicros: line.quantityMicros + quantityMicros } : line);
-      return [...current, { product, quantityMicros }];
+      return [...current, { product, quantityMicros, discountMinor: 0 }];
     });
   }
 
@@ -128,7 +129,7 @@ export default function PosPage() {
         method: "POST", businessId, storeId,
         body: {
           idempotencyKey, customerId: customerId || null,
-          items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros })),
+          items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros, discountMinor: line.discountMinor })),
           payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor, ...(payment.method === "cash" ? { cashReceivedMinor: payment.cashReceivedMinor ?? payment.amountMinor } : {}) }))
         }
       });
@@ -146,7 +147,7 @@ export default function PosPage() {
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEW TRANSACTION</div><h2>Cart</h2></div><span className="count-chip">{cart.length} lines</span></div>
         <form onSubmit={scanBarcode} className="barcode-form"><label className="field"><span>Scan barcode</span><input autoFocus value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan or type barcode, then press Enter" /></label><button className="secondary-button">Find item</button></form>
         <form onSubmit={addLine} className="inline-form"><label className="field grow"><span>Product</span><select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku} · Stock {(stockByProduct.get(p.id) ?? 0) / 1_000_000} {p.baseUnit}</option>)}</select></label><label className="field qty-field"><span>Qty</span><input type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></label><button className="secondary-button add-button">Add</button></form>
-        {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Available</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)} {line.product.baseUnit}</td><td>{((stockByProduct.get(line.product.id) ?? 0) / 1_000_000).toFixed(3)} {line.product.baseUnit}</td><td>{money(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) + roundHalfUp(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) * line.product.taxRateBps, 10000))}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
+        {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Available</th><th>Discount (₹)</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)} {line.product.baseUnit}</td><td>{((stockByProduct.get(line.product.id) ?? 0) / 1_000_000).toFixed(3)} {line.product.baseUnit}</td><td><input aria-label={"Discount for " + line.product.name + " in rupees"} type="number" min="0" step="0.01" max={(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) / 100).toFixed(2)} value={(line.discountMinor / 100).toFixed(2)} onChange={(e) => { const value = Number(e.target.value); const discountMinor = Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : 0; setCart((rows) => rows.map((row) => row.product.id === line.product.id ? { ...row, discountMinor } : row)); }} /></td><td>{money((() => { const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6); const taxable = gross - line.discountMinor; return taxable + roundHalfUp(taxable * line.product.taxRateBps, 10000); })())}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
       </section>
       <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><label className="field"><span>Customer (optional)</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label><div className="checkout-total"><span>Total due</span><strong>{money(total)}</strong></div><div className="field"><span>Payment allocations</span>
           {payments.map((payment, index) => <div className="inline-form" key={index}>
@@ -160,7 +161,7 @@ export default function PosPage() {
         </div>
         <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt} <button type="button" className="secondary-button" onClick={() => window.print()}>Print receipt</button></div>}
-        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || cart.some((line) => line.discountMinor < 0 || line.discountMinor > roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000)) || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
         <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payment allocations must add up exactly to the sale total. Cash received is recorded separately from the cash amount applied to the bill; change is not counted as store revenue. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>

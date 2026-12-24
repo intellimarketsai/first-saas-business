@@ -35,6 +35,7 @@ import {
   setStoreOperatingSchedule, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
 import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
+import { AccountingConflictError, AccountingValidationError, createJournalEntry, getBalanceSheet, getGeneralLedger, getProfitAndLoss, getTrialBalance, listJournalEntries, listLedgerAccounts, reverseJournalEntry } from "./modules/finance/accounting.service.js";
 import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
@@ -106,7 +107,7 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError) {
+  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
     return reply.code(400).send({ error: error.message });
   }
   if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError) {
@@ -1510,6 +1511,56 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   },async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const result=await createPurchaseOrder(database.db,context,request.body);return reply.code(result.replayed?200:201).send(result);}catch(error){return sendDomainError(reply,error);}});
   app.post<{Params:{orderId:string}}>("/purchasing/orders/:orderId/approve",async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const order=await approvePurchaseOrder(database.db,context,request.params.orderId);if(!order)return reply.code(404).send({error:"Purchase order not found."});return{order};}catch(error){return sendDomainError(reply,error);}});
   app.post<{Params:{orderId:string}}>("/purchasing/orders/:orderId/cancel",async(request,reply)=>{const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const order=await cancelPurchaseOrder(database.db,context,request.params.orderId);if(!order)return reply.code(404).send({error:"Purchase order not found."});return{order};}catch(error){return sendDomainError(reply,error);}});
+
+
+  app.get("/accounting/accounts", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); return { accounts: await listLedgerAccounts(database.db, context) }; }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.get<{ Querystring: { limit?: number } }>("/accounting/journals", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); return { entries: await listJournalEntries(database.db, context, request.query.limit) }; }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.post<{ Body: { entryDate?: string; description: string; idempotencyKey: string; lines: Array<{ accountCode: string; debitMinor?: number; creditMinor?: number; description?: string | null }> } }>("/accounting/journals", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["description","idempotencyKey","lines"], properties: {
+      entryDate: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }, description: { type: "string", minLength: 1, maxLength: 500 },
+      idempotencyKey: { type: "string", minLength: 1, maxLength: 160 },
+      lines: { type: "array", minItems: 2, maxItems: 100, items: { type: "object", additionalProperties: false, required: ["accountCode"], properties: {
+        accountCode: { type: "string", minLength: 1, maxLength: 20 }, debitMinor: { type: "integer", minimum: 0 }, creditMinor: { type: "integer", minimum: 0 }, description: { type: ["string","null"], maxLength: 300 }
+      } } }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); const result = await createJournalEntry(database.db, context, request.body); return reply.code(result.replayed ? 200 : 201).send(result); }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.post<{ Params: { entryId: string } }>("/accounting/journals/:entryId/reverse", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); const result = await reverseJournalEntry(database.db, context, request.params.entryId); if (!result) return reply.code(404).send({ error: "Journal entry not found." }); return result; }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.get<{ Querystring: { asOf?: string } }>("/accounting/reports/trial-balance", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); return getTrialBalance(database.db, context, request.query.asOf ?? new Date().toISOString().slice(0,10)); }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.get<{ Querystring: { from?: string; to?: string } }>("/accounting/reports/profit-and-loss", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); const today = new Date().toISOString().slice(0,10); return getProfitAndLoss(database.db, context, request.query.from ?? `${today.slice(0,4)}-01-01`, request.query.to ?? today); }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.get<{ Querystring: { asOf?: string } }>("/accounting/reports/balance-sheet", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); return getBalanceSheet(database.db, context, request.query.asOf ?? new Date().toISOString().slice(0,10)); }
+    catch (error) { return sendDomainError(reply, error); }
+  });
+  app.get<{ Querystring: { accountCode?: string; from?: string; to?: string } }>("/accounting/reports/general-ledger", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database = await getDatabase(); const context = await authorizedBusinessContext(database, identity, request, true); const today = new Date().toISOString().slice(0,10); return getGeneralLedger(database.db, context, request.query.accountCode ?? "", request.query.from ?? `${today.slice(0,4)}-01-01`, request.query.to ?? today); }
+    catch (error) { return sendDomainError(reply, error); }
+  });
 
   return app;
 }

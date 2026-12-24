@@ -8,6 +8,7 @@ import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 
 const REFUND_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
 
@@ -134,8 +135,10 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       ));
       const returnedQuantity = previous.reduce((sum: number, row: { quantityMicros: number }) => sum + row.quantityMicros, 0);
       const returnedRefund = previous.reduce((sum: number, row: { refundMinor: number }) => sum + row.refundMinor, 0);
+      const returnedTax = previous.reduce((sum: number, row: { taxMinor?: number }) => sum + (row.taxMinor ?? 0), 0);
       const remainingQuantity = original.quantityMicros - returnedQuantity;
       const remainingRefund = original.lineTotalMinor - returnedRefund;
+      const remainingTax = original.taxMinor - returnedTax;
       if (requested.quantityMicros > remainingQuantity) {
         throw new SaleReturnConflictError("The requested quantity exceeds the quantity still eligible for return.");
       }
@@ -144,11 +147,16 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
         : roundHalfUp(BigInt(original.lineTotalMinor) * BigInt(requested.quantityMicros), BigInt(original.quantityMicros));
       if (lineRefund > BigInt(remainingRefund)) lineRefund = BigInt(remainingRefund);
       const refundMinor = Number(lineRefund);
+      let lineTax = requested.quantityMicros === remainingQuantity
+        ? BigInt(remainingTax)
+        : roundHalfUp(BigInt(original.taxMinor) * BigInt(requested.quantityMicros), BigInt(original.quantityMicros));
+      if (lineTax > BigInt(remainingTax)) lineTax = BigInt(remainingTax);
+      const taxMinor = Number(lineTax);
       refundTotal += lineRefund;
       returnLines.push({
         id: randomUUID(), businessId: context.businessId, storeId,
         saleItemId: original.id, productId: original.productId,
-        quantityMicros: requested.quantityMicros, refundMinor, restock: requested.restock,
+        quantityMicros: requested.quantityMicros, refundMinor, taxMinor, restock: requested.restock,
         unitCostMinor: original.unitCostMinor
       });
     }
@@ -232,6 +240,19 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       });
     }
 
+    if (refundTotalMinor > 0) {
+      const taxRefundMinor = returnLines.reduce((sum: number, item: { taxMinor: number }) => sum + item.taxMinor, 0);
+      const returnJournalLines: Array<{accountCode:string;debitMinor?:number;creditMinor?:number}> = [];
+      if (refundTotalMinor - taxRefundMinor > 0) returnJournalLines.push({ accountCode: "4050", debitMinor: refundTotalMinor - taxRefundMinor });
+      if (taxRefundMinor > 0) returnJournalLines.push({ accountCode: "2100", debitMinor: taxRefundMinor });
+      for (const refund of refunds) returnJournalLines.push({
+        accountCode: refund.method === "cash" ? "1000" : "1010", creditMinor: refund.amountMinor
+      });
+      await postJournalEntryInTransaction(tx, context, {
+        idempotencyKey: `sale-return:${returnId}`, description: `${returnType === "void" ? "Sale void" : "Sale return"} ${returnNumber}`,
+        sourceType: returnType === "void" ? "sale_void" : "sale_return", sourceId: returnId, lines: returnJournalLines
+      });
+    }
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: returnType === "void" ? "sale.voided" : "sale.returned", entityType: returnType === "void" ? "sale_void" : "sale_return", entityId: returnId,

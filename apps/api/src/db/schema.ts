@@ -457,6 +457,7 @@ export const saleReturnItems = sqliteTable("sale_return_items", {
   productId: text("product_id").notNull(),
   quantityMicros: integer("quantity_micros").notNull(),
   refundMinor: integer("refund_minor").notNull(),
+  taxMinor: integer("tax_minor").notNull().default(0),
   restock: integer("restock", { mode: "boolean" }).notNull(),
   createdAt: createdAt()
 }, (table) => [
@@ -768,6 +769,66 @@ export const purchaseOrderItems = sqliteTable("purchase_order_items",{
  index("purchase_order_items_order_idx").on(table.businessId,table.storeId,table.purchaseOrderId)
 ]);
 
+
+export const ledgerAccounts = sqliteTable("ledger_accounts", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  code: text("code").notNull(),
+  name: text("name").notNull(),
+  accountType: text("account_type", { enum: ["asset", "liability", "equity", "revenue", "expense"] }).notNull(),
+  normalBalance: text("normal_balance", { enum: ["debit", "credit"] }).notNull(),
+  isSystem: integer("is_system", { mode: "boolean" }).notNull().default(false),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("ledger_accounts_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("ledger_accounts_business_code_unique").on(table.businessId, table.code),
+  foreignKey({ name: "ledger_accounts_business_fk", columns: [table.businessId], foreignColumns: [businesses.id] }).onDelete("restrict")
+]);
+
+export const journalEntries = sqliteTable("journal_entries", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  entryNumber: text("entry_number").notNull(),
+  entryDate: text("entry_date").notNull(),
+  description: text("description").notNull(),
+  sourceType: text("source_type"),
+  sourceId: text("source_id"),
+  reversalOfId: text("reversal_of_id"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  requestFingerprint: text("request_fingerprint").notNull(),
+  createdByUserId: text("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("journal_entries_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("journal_entries_business_store_id_unique").on(table.businessId, table.storeId, table.id),
+  uniqueIndex("journal_entries_number_unique").on(table.businessId, table.storeId, table.entryNumber),
+  uniqueIndex("journal_entries_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  uniqueIndex("journal_entries_reversal_unique").on(table.businessId, table.reversalOfId),
+  foreignKey({ name: "journal_entries_store_fk", columns: [table.businessId, table.storeId], foreignColumns: [stores.businessId, stores.id] }).onDelete("restrict"),
+  foreignKey({ name: "journal_entries_reversal_fk", columns: [table.businessId, table.storeId, table.reversalOfId], foreignColumns: [table.businessId, table.storeId, table.id] }).onDelete("restrict"),
+  index("journal_entries_business_date_idx").on(table.businessId, table.storeId, table.entryDate)
+]);
+
+export const journalLines = sqliteTable("journal_lines", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  storeId: text("store_id").notNull(),
+  journalEntryId: text("journal_entry_id").notNull(),
+  accountId: text("account_id").notNull(),
+  description: text("description"),
+  debitMinor: integer("debit_minor").notNull().default(0),
+  creditMinor: integer("credit_minor").notNull().default(0),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("journal_lines_business_id_unique").on(table.businessId, table.id),
+  foreignKey({ name: "journal_lines_entry_fk", columns: [table.businessId, table.storeId, table.journalEntryId], foreignColumns: [journalEntries.businessId, journalEntries.storeId, journalEntries.id] }).onDelete("restrict"),
+  foreignKey({ name: "journal_lines_account_fk", columns: [table.businessId, table.accountId], foreignColumns: [ledgerAccounts.businessId, ledgerAccounts.id] }).onDelete("restrict"),
+  index("journal_lines_entry_idx").on(table.businessId, table.storeId, table.journalEntryId),
+  index("journal_lines_account_idx").on(table.businessId, table.accountId)
+]);
+
 export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
@@ -777,5 +838,6 @@ export const schema = {
   saleReturns, saleReturnItems, saleRefunds,
   storeDaySessions, cashDrawerEvents,
   storeOperatingSchedules, expenses, customers,
-  supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems
+  supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems,
+  ledgerAccounts, journalEntries, journalLines
 };

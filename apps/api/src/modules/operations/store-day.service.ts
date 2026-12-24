@@ -5,6 +5,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
 export class StoreDayValidationError extends Error {
@@ -129,6 +130,16 @@ export async function openStoreDay(db: any, context: RetailBusinessContext, inpu
         idempotencyKey: `session:${sessionId}:opening_float`,
         referenceType: "store_day_session", referenceId: sessionId,
         actorUserId: context.userId, occurredAt: now
+      });
+    }
+    if (input.openingCashMinor > 0) {
+      await postJournalEntryInTransaction(tx, context, {
+        idempotencyKey: `store-day-opening:${sessionId}`, description: `Opening cash float ${businessDate}`,
+        sourceType: "store_day_opening", sourceId: sessionId,
+        lines: [
+          { accountCode: "1000", debitMinor: input.openingCashMinor },
+          { accountCode: "3100", creditMinor: input.openingCashMinor }
+        ]
       });
     }
     await tx.insert(auditEvents).values({

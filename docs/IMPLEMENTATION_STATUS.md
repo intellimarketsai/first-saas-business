@@ -128,3 +128,15 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - The customer profile receipt timeline is capped at the latest 100 receipts; aggregate lifetime metrics are not capped.
 - Customer directory returns up to 250 records per query. Dedicated cursor pagination, duplicate-customer merge, household/company accounts and customer data export/erasure workflows remain future work.
 - Sales list currently returns the latest 50 records for the selected store; advanced date/product/cashier/customer filters and CSV export remain future work.
+
+
+## Part 9 — Finance & double-entry accounting
+- Added a business-scoped chart of accounts with standard retail accounts for cash, bank/UPI clearing, inventory, input/output GST, accounts payable, owner capital, opening balances, sales, sales returns and operating expenses.
+- Added an immutable double-entry general ledger. Journal entries require balanced debit/credit totals in integer paise, are store-scoped, idempotent, numbered, audited and cannot be edited or deleted; corrections use reversing entries.
+- Added manual journal posting and reversal APIs, account listing, journal history, general ledger, trial balance, profit & loss and balance sheet endpoints.
+- Automatically posts balanced journal entries in the same database transaction as store opening cash float, POS sales, customer returns/voids, operating expenses, supplier invoices and supplier invoice payments.
+- Customer returns store a proportional tax component per original sale line; the related refund journal reduces output GST payable and sales revenue separately.
+- Cash/UPI/card/bank tender is posted to cash-on-hand or bank/UPI clearing accounts. These clearing accounts are accounting control balances, not proof of bank/provider settlement.
+- Accounting reports are generated from posted ledger lines; no AI-generated figures or mutable aggregate balances are used.
+- Boundaries requiring qualified accounting/tax review: GST invoice-level input-tax capture and HSN/rate reconciliation, credit notes/debit notes, TDS, statutory GST returns, e-invoice/e-way bill, bank/payment-provider settlement matching, inventory valuation and COGS, fiscal-period locks/year-end closing, multi-currency and audit export. Supplier invoice total is currently posted to inventory asset as a gross amount because invoice-line tax breakdown is not captured.
+- Finance remains a management ledger, not a certified statutory accounting/tax filing system. Do not use it for statutory filing or live financial close until the listed controls and professional validation are completed.

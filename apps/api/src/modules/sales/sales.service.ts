@@ -8,6 +8,7 @@ import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
 import { InsufficientStockError, type RetailBusinessContext } from "../inventory/inventory.service.js";
 import { findOpenStoreDay, recordCashDrawerEventInTransaction, StoreDayNotOpenError } from "../operations/store-day.service.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 
 const PAYMENT_METHODS = new Set(["cash", "upi", "card", "bank_transfer", "other"]);
 const QUANTITY_SCALE = 1_000_000n;
@@ -203,6 +204,16 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
         occurredAt: now
       });
     }
+    const journalLines: Array<{accountCode:string;debitMinor?:number;creditMinor?:number}> = normalizedPayments.map((payment) => ({
+      accountCode: payment.method === "cash" ? "1000" : "1010", debitMinor: payment.amountMinor
+    }));
+    const netRevenueMinor = subtotal - discount;
+    if (netRevenueMinor > 0) journalLines.push({ accountCode: "4000", creditMinor: netRevenueMinor });
+    if (tax > 0) journalLines.push({ accountCode: "2100", creditMinor: tax });
+    await postJournalEntryInTransaction(tx, context, {
+      idempotencyKey: `sale:${saleId}`, description: `POS sale ${receiptNumber}`,
+      sourceType: "sale", sourceId: saleId, lines: journalLines
+    });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
       action: "sale.completed", entityType: "sale", entityId: saleId,

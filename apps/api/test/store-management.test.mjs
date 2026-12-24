@@ -18,6 +18,8 @@ test("store management is business-scoped, permission-gated, audited and preserv
     assert.equal(second.code, "NORTH-02");
     assert.equal(second.name, "North Branch");
     assert.equal(second.city, "Patna");
+    await assert.rejects(createStore(db, context, { code: "north-02", name: "Duplicate Code" }),
+      (error) => error instanceof StoreManagementConflictError);
 
     const edited = await updateStore(db, context, second.id, { name: "North Branch Updated", city: "Danapur" });
     assert.equal(edited.name, "North Branch Updated");

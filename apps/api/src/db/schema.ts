@@ -32,6 +32,11 @@ export const businesses = sqliteTable("businesses", {
   name: text("name").notNull(),
   slug: text("slug").notNull(),
   createdByUserId: text("created_by_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  businessType: text("business_type"),
+  legalName: text("legal_name"),
+  phone: text("phone"),
+  email: text("email"),
+  gstin: text("gstin"),
   currencyCode: text("currency_code").notNull().default("INR"),
   timeZone: text("time_zone").notNull().default("Asia/Kolkata"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
@@ -881,6 +886,12 @@ export const businessSubscriptions = sqliteTable("business_subscriptions", {
   planId: text("plan_id").notNull().references(() => saasPlans.id, { onDelete: "restrict" }),
   status: text("status", { enum: ["trialing", "active", "past_due", "canceled", "expired"] }).notNull().default("active"),
   startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+  provider: text("provider"),
+  providerSubscriptionId: text("provider_subscription_id"),
+  providerPlanId: text("provider_plan_id"),
+  providerPlanCode: text("provider_plan_code"),
+  providerStatus: text("provider_status"),
+  gracePeriodEndsAt: integer("grace_period_ends_at", { mode: "timestamp_ms" }),
   currentPeriodStart: integer("current_period_start", { mode: "timestamp_ms" }),
   currentPeriodEnd: integer("current_period_end", { mode: "timestamp_ms" }),
   trialStartedAt: integer("trial_started_at", { mode: "timestamp_ms" }),
@@ -892,7 +903,8 @@ export const businessSubscriptions = sqliteTable("business_subscriptions", {
 }, (table) => [
   uniqueIndex("business_subscriptions_business_unique").on(table.businessId),
   uniqueIndex("business_subscriptions_id_business_unique").on(table.businessId, table.id),
-  index("business_subscriptions_status_idx").on(table.status, table.currentPeriodEnd)
+  index("business_subscriptions_status_idx").on(table.status, table.currentPeriodEnd),
+  uniqueIndex("business_subscriptions_provider_subscription_unique").on(table.provider, table.providerSubscriptionId).where(sql`${table.providerSubscriptionId} IS NOT NULL`)
 ]);
 
 export const subscriptionPlanRequests = sqliteTable("subscription_plan_requests", {
@@ -953,6 +965,35 @@ export const subscriptionPayments = sqliteTable("subscription_payments", {
 
 
 
+export const businessSetupProgress = sqliteTable("business_setup_progress", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  stepKey: text("step_key").notNull(),
+  payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("business_setup_progress_business_step_unique").on(table.businessId, table.stepKey),
+  index("business_setup_progress_business_idx").on(table.businessId, table.updatedAt)
+]);
+
+export const subscriptionWebhookEvents = sqliteTable("subscription_webhook_events", {
+  id: text("id").primaryKey(),
+  provider: text("provider").notNull(),
+  providerEventId: text("provider_event_id").notNull(),
+  eventType: text("event_type").notNull(),
+  payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
+  processingStatus: text("processing_status", { enum: ["received", "processed", "failed"] }).notNull().default("received"),
+  processingError: text("processing_error"),
+  receivedAt: createdAt(),
+  processedAt: integer("processed_at", { mode: "timestamp_ms" })
+}, (table) => [
+  uniqueIndex("subscription_webhook_events_provider_event_unique").on(table.provider, table.providerEventId),
+  index("subscription_webhook_events_status_idx").on(table.processingStatus, table.receivedAt)
+]);
+
 export const hardwareDevices = sqliteTable("hardware_devices", {
   id: text("id").primaryKey(),
   businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
@@ -1005,5 +1046,6 @@ export const schema = {
   supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems,
   ledgerAccounts, journalEntries, journalLines,
   saasPlans, businessSubscriptions, subscriptionPlanRequests, subscriptionInvoices, subscriptionPayments,
+  businessSetupProgress, subscriptionWebhookEvents,
   hardwareDevices, integrationConnections
 };

@@ -31,6 +31,7 @@ At minimum evaluate and handle the current Razorpay subscription events for auth
 - `RAZORPAY_KEY_SECRET`
 - `RAZORPAY_WEBHOOK_SECRET`
 - `RAZORPAY_MODE=test` for development/staging; switch to live only after approval and certification.
+- `RAZORPAY_PLAN_STARTER`, `RAZORPAY_PLAN_GROWTH`, `RAZORPAY_PLAN_SCALE` — provider Plan IDs created in the matching Razorpay mode.
 
 All three secrets are server-only. Never use `NEXT_PUBLIC_` prefixes, commit real values, log them, or return them to the browser. Configure them in the API host's secret manager.
 
@@ -47,7 +48,9 @@ Razorpay may require additional underwriting/approval for recurring payment meth
 
 ## Release gate
 
-This document and the environment placeholders do not themselves activate live recurring billing. Production billing is not ready until the provider adapter, database persistence, owner checkout UI, raw-body webhook route, signature verification, event idempotency, payment/invoice reconciliation, automated tests, test-mode certification and live merchant credentials are implemented and verified. Keep paid plan activation disabled until those gates pass.
+The repository now contains the server-side Razorpay subscription creation adapter, hosted checkout link flow, raw-body signature verification, event-ID idempotency, charge-to-entitlement processing, provider-side cancellation and bounded grace-period handling. See docs/RAZORPAY_RECURRING_BILLING_IMPLEMENTATION.md.
+
+This is not yet production billing certification. Keep live billing disabled until an actual Razorpay Test Mode account has been configured and end-to-end tests pass. Tax-compliant invoices, settlement reconciliation, refunds/disputes, dunning notifications, operator replay tooling, active-plan upgrades/downgrades, monitoring/alerting and a production recovery runbook remain outstanding. Do not claim successful bank settlement from a successful customer charge.
 
 ## Official references
 

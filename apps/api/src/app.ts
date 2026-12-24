@@ -48,6 +48,8 @@ import { getBusinessIntelligence, getDailySummary, ReportValidationError } from 
 import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
 import { getSubscriptionOverview, listSubscriptionPlans, listSubscriptionInvoices, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription, assertPlanCapacity, SubscriptionValidationError, SubscriptionConflictError } from "./modules/saas/subscription.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
+import { getSetupReadiness, saveSetupStep, updateBusinessProfile, SetupValidationError } from "./modules/setup/setup.service.js";
+import { createRazorpaySubscription, processRazorpayWebhook, BillingValidationError, BillingConflictError } from "./modules/saas/razorpay.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
   SupplierPayableConflictError, SupplierPayableValidationError
@@ -113,16 +115,26 @@ async function authorizedBusinessContext(
   const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
   // Keep billing routes available so expired businesses can start a trial or request activation.
   // Every other business-scoped route requires an active subscription.
-  if (!route.startsWith("/saas/") && route !== "/business-context") {
+  if (!route.startsWith("/saas/") && !route.startsWith("/setup/") && route !== "/business-profile" && route !== "/business-context") {
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
     if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
+      const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) && ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
       await database.db.update(businessSubscriptions).set({
-        planId: "plan_starter", status: "expired", currentPeriodStart: null,
-        currentPeriodEnd: null, cancelAtPeriodEnd: false, updatedAt: now
+        ...(hasMandate ? {} : { planId: "plan_starter" }),
+        status: hasMandate ? "past_due" : "expired",
+        currentPeriodStart: hasMandate ? subscription.currentPeriodStart : null,
+        currentPeriodEnd: hasMandate ? subscription.trialEndsAt : null,
+        gracePeriodEndsAt: hasMandate ? new Date(now.getTime() + 3 * 86400000) : null,
+        cancelAtPeriodEnd: false, updatedAt: now
       }).where(eq(businessSubscriptions.id, subscription.id));
-      throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+      if (!hasMandate) throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+    }
+    if (subscription?.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt <= now) {
+      await database.db.update(businessSubscriptions).set({ status: "expired", gracePeriodEndsAt: null, updatedAt: now })
+        .where(eq(businessSubscriptions.id, subscription.id));
+      throw new SubscriptionConflictError("The payment grace period has ended. Update your payment mandate to restore business operations.");
     }
     if (subscription?.status === "active" && subscription.cancelAtPeriodEnd &&
         subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
@@ -130,7 +142,7 @@ async function authorizedBusinessContext(
         .where(eq(businessSubscriptions.id, subscription.id));
       throw new SubscriptionConflictError("The subscription has ended. Activate a paid plan to continue using business operations.");
     }
-    if (!subscription || !["active", "trialing"].includes(subscription.status)) {
+    if (!subscription || !["active", "trialing"].includes(subscription.status) && !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > now)) {
       throw new SubscriptionConflictError("An active subscription is required. Start the Growth trial or request paid plan activation.");
     }
   }
@@ -173,11 +185,19 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     bodyLimit: 1_048_576,
     requestTimeout: 30_000
   });
+  // Keep the exact JSON bytes for Razorpay HMAC verification while still exposing parsed JSON to normal routes.
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
+    const rawBody = Buffer.from(body as Buffer);
+    (request as FastifyRequest & { rawBody?: Buffer }).rawBody = rawBody;
+    try { done(null, JSON.parse(rawBody.toString("utf8"))); }
+    catch (error) { done(error as Error); }
+  });
   const rateLimiter = createRequestRateLimiter();
   app.addHook("onRequest", async (request, reply) => {
     if (request.method === "OPTIONS") return;
     const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
-    const isSensitive = route.startsWith("/auth") || route === "/team/invitations" ||
+    const isSensitive = route.startsWith("/auth") || route === "/team/invitations" || route === "/webhooks/razorpay" ||
       (route === "/businesses" && request.method === "POST");
     const bucket = isSensitive ? "sensitive" :
       (request.method === "GET" || request.method === "HEAD" ? "read" : "write");
@@ -221,7 +241,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
   app.addHook("preHandler", async (request, reply) => {
     const route = request.routeOptions.url;
-    if (route === "/health" || route === "/ready") return;
+    if (route === "/health" || route === "/ready" || route === "/webhooks/razorpay") return;
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
   });
@@ -232,6 +252,24 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     origin: allowedOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id"]
+  });
+
+  app.post("/webhooks/razorpay", async (request, reply) => {
+    try {
+      const rawBody = (request as FastifyRequest & { rawBody?: Buffer }).rawBody;
+      if (!rawBody) return reply.code(400).send({ error: "Webhook raw body is unavailable." });
+      const database = await getDatabase();
+      const result = await processRazorpayWebhook(database.db, {
+        rawBody,
+        signature: typeof request.headers["x-razorpay-signature"] === "string" ? request.headers["x-razorpay-signature"] : undefined,
+        eventId: typeof request.headers["x-razorpay-event-id"] === "string" ? request.headers["x-razorpay-event-id"] : undefined
+      });
+      return reply.code(200).send(result);
+    } catch (error) {
+      if (error instanceof BillingValidationError) return reply.code(400).send({ error: error.message });
+      request.log.error({ err: error }, "Razorpay webhook processing failed.");
+      return reply.code(503).send({ error: "Webhook processing is temporarily unavailable." });
+    }
   });
 
   app.get("/health", async () => ({
@@ -1560,6 +1598,21 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
 
 
 
+  app.post<{ Body: { planCode: string } }>("/saas/checkout", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["planCode"], properties: { planCode: { type: "string", enum: ["starter", "growth", "scale"] } } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return reply.code(201).send(await createRazorpaySubscription(database.db, context, request.body.planCode));
+    } catch (error) {
+      if (error instanceof BillingValidationError) return reply.code(400).send({ error: error.message });
+      if (error instanceof BillingConflictError) return reply.code(409).send({ error: error.message });
+      return sendDomainError(reply, error);
+    }
+  });
+
   app.get("/saas/plans", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
     try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return {plans:await listSubscriptionPlans(database.db),businessId:context.businessId}; }
@@ -1594,6 +1647,52 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
     try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return await reactivateSubscription(database.db,context);}
     catch(error){return sendDomainError(reply,error);}
+  });
+
+  app.get("/setup/readiness", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return await getSetupReadiness(database.db, context);
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
+  app.put<{ Body: { businessType?: string | null; legalName?: string | null; phone?: string | null; email?: string | null; gstin?: string | null } }>("/business-profile", {
+    schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: {
+      businessType: { type: ["string", "null"], enum: ["supermarket", "grocery", "department_store", "convenience_store", "other", null] },
+      legalName: { type: ["string", "null"], maxLength: 180 }, phone: { type: ["string", "null"], maxLength: 24 },
+      email: { type: ["string", "null"], maxLength: 254 }, gstin: { type: ["string", "null"], maxLength: 15 }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { business: await updateBusinessProfile(database.db, context, request.body) };
+    } catch (error) {
+      if (error instanceof SetupValidationError) return reply.code(400).send({ error: error.message });
+      return sendDomainError(reply, error);
+    }
+  });
+
+  app.put<{ Params: { stepKey: string }; Body: { payload: Record<string, unknown> } }>("/setup/steps/:stepKey", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["payload"], properties: {
+      payload: { type: "object", maxProperties: 20, additionalProperties: { type: ["string", "number", "boolean", "null"] } }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return await saveSetupStep(database.db, context, request.params.stepKey, request.body.payload);
+    } catch (error) {
+      if (error instanceof SetupValidationError) return reply.code(400).send({ error: error.message });
+      return sendDomainError(reply, error);
+    }
   });
 
   app.get("/business-context", async (request, reply) => {

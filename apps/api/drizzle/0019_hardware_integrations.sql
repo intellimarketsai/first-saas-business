@@ -35,7 +35,7 @@ CREATE TABLE integration_connections (
   CONSTRAINT integration_connections_provider_unique UNIQUE (business_id,provider_key)
 );
 CREATE INDEX integration_connections_business_category_idx ON integration_connections(business_id,category,status);
-INSERT INTO permissions (id,key,description) VALUES ('10000000-0000-4000-8000-000000000013','integrations.manage','Register store hardware and manage external integration configuration');
+INSERT INTO permissions (id,key,description) VALUES ('a1400000-0000-4000-8000-000000000001','integrations.manage','Register store hardware and manage external integration configuration');
 INSERT INTO role_permissions (role_id,permission_id)
 SELECT r.id,p.id FROM roles r CROSS JOIN permissions p
 WHERE p.key='integrations.manage' AND r.key IN ('owner','admin','manager');

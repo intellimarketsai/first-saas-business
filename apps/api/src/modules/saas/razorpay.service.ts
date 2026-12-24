@@ -214,6 +214,15 @@ export async function processRazorpayWebhook(db: any, input: {
             gracePeriodEndsAt: new Date(now.getTime() + 3 * 86400000),
             providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
           }).where(eq(businessSubscriptions.id, local.id));
+        } else if (event.event === "subscription.paused") {
+          await tx.update(businessSubscriptions).set({
+            status: "past_due", gracePeriodEndsAt: new Date(now.getTime() + 3 * 86400000),
+            providerStatus: "paused", updatedAt: now
+          }).where(eq(businessSubscriptions.id, local.id));
+        } else if (event.event === "subscription.resumed") {
+          await tx.update(businessSubscriptions).set({
+            status: "active", gracePeriodEndsAt: null, providerStatus: "active", updatedAt: now
+          }).where(eq(businessSubscriptions.id, local.id));
         } else if (event.event === "subscription.cancelled" && local.status === "trialing" && local.trialEndsAt && local.trialEndsAt > now) {
           // A customer may cancel the future-start mandate during the free trial; preserve the already-promised trial access.
           await tx.update(businessSubscriptions).set({

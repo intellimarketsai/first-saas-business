@@ -93,12 +93,14 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
   )).returning({ id: businessSubscriptions.id });
   if (!reserved) throw new BillingConflictError("A subscription checkout is already being created or is already linked to this business.");
   const totalCount = plan.billingInterval === "yearly" ? 10 : 120;
+  const expireBy = startAt ? startAt - 1 : Math.floor(Date.now() / 1000) + 86400;
   let provider: Record<string, any>;
   try {
     provider = await razorpayRequest("/subscriptions", "POST", {
     plan_id: providerPlanId,
     total_count: totalCount,
     customer_notify: true,
+    expire_by: expireBy,
     ...(startAt ? { start_at: startAt } : {}),
     notes: {
       business_id: context.businessId,
@@ -246,7 +248,7 @@ export async function processRazorpayWebhook(db: any, input: {
             status: "active", cancelAtPeriodEnd: true,
             providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
           }).where(eq(businessSubscriptions.id, local.id));
-        } else if (event.event === "subscription.cancelled" || event.event === "subscription.completed") {
+        } else if (event.event === "subscription.cancelled" || event.event === "subscription.completed" || event.event === "subscription.expired") {
           await tx.update(businessSubscriptions).set({
             status: "canceled", canceledAt: now, cancelAtPeriodEnd: false,
             providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now

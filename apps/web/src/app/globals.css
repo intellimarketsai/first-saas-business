@@ -341,3 +341,20 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .catalogue-layout textarea { width:100%; resize:vertical; }
 @media(max-width:900px){.catalogue-layout{grid-template-columns:1fr}}
 @media(max-width:560px){.category-form{grid-template-columns:1fr}.catalogue-toolbar>*{width:100%}}
+
+
+/* Customer CRM profile and lifetime-value summary */
+.customer-profile { margin-top: 1.25rem; }
+.customer-profile .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.customer-profile .panel-heading p { color: var(--muted, #667085); margin-top: .35rem; }
+.action-row { display: flex; gap: .5rem; flex-wrap: wrap; }
+.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; margin: 1.25rem 0; }
+.stat-card { border: 1px solid var(--border, #e5e7eb); border-radius: 12px; padding: .9rem 1rem; display: flex; flex-direction: column; gap: .4rem; min-width: 0; }
+.stat-card span { color: var(--muted, #667085); font-size: .82rem; }
+.stat-card strong { font-size: 1.15rem; overflow-wrap: anywhere; }
+.customer-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.customer-edit-grid .primary-button { justify-self: start; }
+@media (max-width: 760px) {
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .customer-edit-grid { grid-template-columns: 1fr; }
+}

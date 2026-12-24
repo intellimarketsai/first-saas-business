@@ -111,3 +111,20 @@
 7. Complete distributed rate limiting, secrets management, backup/restore, monitoring and deployment validation before live customer transactions.
 
 Do not use this scaffold for live retail transactions until the remaining security, accounting, integration and operational controls are validated.
+
+
+## Part 8 — Sales & customer management
+- Expanded the existing customer CRM with editable profiles, contact/notes validation, soft archive and reactivation. Customer records are never hard-deleted, so historical sale references remain valid.
+- Added a permission-gated customer update API; every profile/status change is audited. Business scoping is enforced on both reads and writes.
+- Customer directory now supports archived-customer visibility, search by name/phone/email, order count and lifetime gross spend.
+- Customer profiles expose lifetime order count, gross spend, refunds, net spend, average order value and last-purchase timestamp. These financial metrics are aggregated from authoritative sale and refund records rather than stored as mutable customer balances.
+- Customer profiles show the latest 100 linked receipts and their return/refund records; lifetime metrics remain aggregated across all matching sales.
+- POS customer association continues to validate active customers in the same business at checkout; anonymous checkout remains supported.
+- Sales history, receipt details, partial returns, refund allocations and manager-authorized full voids continue to use immutable sale/return records and transactional stock/cash reconciliation.
+- Added service tests for customer profile edits, email normalization, archive/reactivate lifecycle, archived listing visibility, missing-record handling and tenant-scoped history access.
+
+### Part 8 boundaries
+- Customer loyalty points, tiering, store credit/wallet, coupons/promotions, marketing campaign consent/preferences, automated SMS/WhatsApp/email messaging and customer-facing self-service portal are not included in this part.
+- The customer profile receipt timeline is capped at the latest 100 receipts; aggregate lifetime metrics are not capped.
+- Customer directory returns up to 250 records per query. Dedicated cursor pagination, duplicate-customer merge, household/company accounts and customer data export/erasure workflows remain future work.
+- Sales list currently returns the latest 50 records for the selected store; advanced date/product/cashier/customer filters and CSV export remain future work.

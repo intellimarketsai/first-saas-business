@@ -35,7 +35,7 @@ import {
   setStoreOperatingSchedule, StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError
 } from "./modules/operations/store-day.service.js";
 import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
-import { createCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
+import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
@@ -1170,14 +1170,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
 
 
-  app.get<{ Querystring: { q?: string } }>("/customers", async (request, reply) => {
+  app.get<{ Querystring: { q?: string; includeInactive?: string } }>("/customers", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
     let database: Awaited<ReturnType<typeof createDatabase>> | undefined;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
-      return { customers: await listCustomers(database.db, context, request.query.q) };
+      return { customers: await listCustomers(database.db, context, request.query.q, { includeInactive: request.query.includeInactive === "true" }) };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -1210,6 +1210,29 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     } catch (error) {
       return sendDomainError(reply, error);
     }
+  });
+
+  app.patch<{
+    Params: { customerId: string };
+    Body: { name?: string; phone?: string | null; email?: string | null; notes?: string | null; isActive?: boolean };
+  }>("/customers/:customerId", {
+    schema: { body: { type: "object", additionalProperties: false, minProperties: 1, properties: {
+      name: { type: "string", minLength: 1, maxLength: 180 },
+      phone: { type: ["string", "null"], maxLength: 40 },
+      email: { type: ["string", "null"], maxLength: 254 },
+      notes: { type: ["string", "null"], maxLength: 1000 },
+      isActive: { type: "boolean" }
+    }}}
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const customer = await updateCustomer(database.db, context, request.params.customerId, request.body);
+      if (!customer) return reply.code(404).send({ error: "Customer not found." });
+      return { customer };
+    } catch (error) { return sendDomainError(reply, error); }
   });
 
   app.get<{ Params: { customerId: string } }>("/customers/:customerId", async (request, reply) => {

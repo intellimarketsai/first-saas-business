@@ -228,3 +228,23 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - Rate limiting remains in-memory per API process. HSTS assumes HTTPS is enforced by the production ingress.
 - Readiness checks database reachability only; it does not verify Supabase, all modules or provider adapters.
 - The product remains unsuitable for live retail transactions until production configuration, backups/restore, monitoring, offline/multi-counter controls, payment/provider certification and domain-specific finance/tax validation are complete.
+
+
+## Part 16 — Customer onboarding, store setup and go-live
+- Added business profile metadata (business type, legal name, phone, email and GSTIN) with owner/admin validation and audit logging.
+- Added business-scoped setup progress persistence and readiness API with live checks for business profile, store, catalogue, opening/purchase stock movements, suppliers, customers, team and registered hardware.
+- Added guided Store Setup UI, business profile form, progress indicator, setup workflow links and go-live safety checklist.
+- Newly provisioned owners are routed to Store Setup; the workspace navigation includes the setup page.
+- Existing CSV catalogue import/export and existing retail modules are reused.
+- POS smoke test and finance review are currently owner attestations, not machine-verified readiness checks.
+- Remaining: unified import job centre with preview/rollback, dedicated opening-balance workflow, more complete tax/receipt configuration, automated POS smoke test and browser E2E coverage.
+
+## Part 17 — Razorpay recurring subscription billing
+- Added server-side Razorpay subscription creation using server-configured plan IDs and hosted authorisation URLs.
+- Added Test/Live credential-mode guardrails and server-only plan ID environment variables.
+- Added raw-body JSON preservation, HMAC-SHA256 webhook signature verification, event-ID idempotency and durable webhook event records.
+- Only a verified subscription.charged event activates paid entitlements; mandate authentication/activation alone does not grant paid access.
+- Added local payment/receipt record creation, plan/period activation, Starter first-period 13-month access, provider-side cancellation and a bounded three-day past-due grace period.
+- Growth trial can set up a future-start recurring mandate so the first paid cycle begins after the existing 14-day trial.
+- Remaining before production: configured Test Mode account certification; tax-compliant subscription invoices; settlement and bank reconciliation; refund/dispute handling; dunning notifications; webhook replay/operator console; active plan changes; operational alerting and recovery runbooks.
+- Razorpay Test Mode and Live merchant setup still require account-owner action. Live billing must remain disabled until end-to-end certification.

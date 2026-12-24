@@ -59,7 +59,7 @@ export default function SignupPage() {
         <label className="field"><span>Password (12 characters minimum)</span><input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
         <label className="field"><span>Confirm password</span><input type="password" autoComplete="new-password" minLength={12} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>
         <label className="legal-consent"><input type="checkbox" required /> <span>I agree to the <Link href="/terms-and-conditions">Terms & Conditions</Link> and acknowledge the <Link href="/privacy-policy">Privacy Policy</Link>.</span></label>
-        {error && <div className="inline-error" role="alert">{error}</div>}{message && <div className="success-notice" role="status">{message}</div>
+        {error && <div className="inline-error" role="alert">{error}</div>}{message && <div className="success-notice" role="status">{message}</div>}
         <button className="primary-button" disabled={loading}>{loading ? "Creating account…" : "Create account"}</button>
         {message && <button type="button" className="secondary-button" onClick={resendVerification} disabled={resending}>{resending ? "Sending…" : "Resend verification email"}</button>}
         <p className="auth-switch">Already registered? <Link href="/login">Sign in</Link></p>

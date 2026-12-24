@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   IntegrationConflictError, IntegrationValidationError, createIntegrationConnection,
   listIntegrationConnections, updateIntegrationConnection, registerHardwareDevice,
@@ -9,6 +9,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { createRequestRateLimiter } from "./security.js";
 import { createDatabase } from "./db/client.js";
+import { businessSubscriptions } from "./db/schema.js";
 import {
   BusinessAccessDeniedError,
   BusinessProvisioningError, StoreManagementValidationError, StoreManagementConflictError,
@@ -106,9 +107,34 @@ async function authorizedBusinessContext(
   if (!businessId) throw new CatalogueValidationError("The X-Business-Id header is required.");
   if (requireStore && !storeId) throw new CatalogueValidationError("The X-Store-Id header is required for this operation.");
   await syncSupabaseIdentity(database.db, identity);
-  return resolveBusinessContext(database.db, {
+  const context = await resolveBusinessContext(database.db, {
     userId: identity.id, businessId, storeId
   });
+  const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
+  // Keep billing routes available so expired businesses can start a trial or request activation.
+  // Every other business-scoped route requires an active subscription.
+  if (!route.startsWith("/saas/") && route !== "/business-context") {
+    const [subscription] = await database.db.select().from(businessSubscriptions)
+      .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
+    const now = new Date();
+    if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
+      await database.db.update(businessSubscriptions).set({
+        planId: "plan_starter", status: "expired", currentPeriodStart: null,
+        currentPeriodEnd: null, cancelAtPeriodEnd: false, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
+      throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+    }
+    if (subscription?.status === "active" && subscription.cancelAtPeriodEnd &&
+        subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
+      await database.db.update(businessSubscriptions).set({ status: "canceled", canceledAt: now, updatedAt: now })
+        .where(eq(businessSubscriptions.id, subscription.id));
+      throw new SubscriptionConflictError("The subscription has ended. Activate a paid plan to continue using business operations.");
+    }
+    if (!subscription || !["active", "trialing"].includes(subscription.status)) {
+      throw new SubscriptionConflictError("An active subscription is required. Start the Growth trial or request paid plan activation.");
+    }
+  }
+  return context;
 }
 
 function sendDomainError(reply: FastifyReply, error: unknown) {

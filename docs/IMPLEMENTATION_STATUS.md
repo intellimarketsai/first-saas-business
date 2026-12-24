@@ -184,14 +184,14 @@ Do not use this scaffold for live retail transactions until the remaining securi
 
 
 ## Part 13 — SaaS platform & subscriptions
-- Added a database-backed SaaS plan catalogue (Starter, Growth and Scale), with configurable plan limits, feature flags, trial duration and billing mode. Paid-plan prices intentionally remain unconfigured until commercial pricing and tax treatment are approved.
-- Every newly provisioned business starts on the free Starter plan; existing businesses are backfilled to Starter.
-- Added business subscription lifecycle records, one-time Growth trial start, trial expiry fallback to Starter, scheduled cancellation and cancellation reversal.
-- Added owner/admin-only plan requests for contact-sales plans, request history and immutable audit events.
+- Added a database-backed SaaS plan catalogue (Starter, Growth and Scale), configurable limits and feature flags. Starter is ₹499/month billed annually: ₹5,988 for 12 paid months with 13 months of access. Growth is ₹1,499/month and Scale is ₹3,999/month; both are sales-assisted.
+- Growth retains a one-time 14-day trial per business. New businesses and existing unpaid Starter subscriptions are marked expired until a Growth trial or paid Starter activation is confirmed; trial expiry returns the business to expired Starter rather than granting indefinite free access.
+- Added annual billing metadata (billing interval, annual total, paid months and access months) and a migration that updates existing plan catalogue rows and expires unpaid Starter subscriptions.
+- Added owner/admin-only plan activation requests, including a Starter annual activation request, request history and immutable audit events. Requests do not activate a paid plan or collect money.
 - Added subscription invoice and payment record schema for future verified gateway integration; no payment is marked successful by the application without a provider-confirmed integration.
 - Added SaaS APIs for plan catalogue, subscription/usage overview, invoices, trial, plan requests, cancellation and reactivation.
-- Added Starter/Growth/Scale usage quotas and backend capacity checks for stores, products and team seats.
-- Added Subscription & Billing workspace with plan, lifecycle, usage, trial and billing request controls.
+- Added Starter/Growth/Scale usage quotas and backend capacity checks for stores, products and team seats. Business-scoped API routes now enforce active/trialing subscription status; trial and scheduled-period expiry are enforced on subsequent business requests.
+- Updated Subscription & Billing workspace to show approved annual/monthly prices, the 13-month Starter offer and expired-access state.
 - Payment gateway checkout, signed provider webhooks, automated invoice generation/tax calculation, dunning and platform operator approval console remain unconfigured; paid plan requests are queued rather than activated automatically.
 
 ## Part 14 — Hardware & external integrations

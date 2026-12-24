@@ -84,7 +84,13 @@ export async function listCustomers(db: any, context: RetailBusinessContext, que
     orderCount: sql<number>`count(*)`,
     lifetimeSpendMinor: sql<number>`coalesce(sum(${sales.totalMinor}), 0)`
   }).from(sales).where(and(eq(sales.businessId, context.businessId), inArray(sales.customerId, ids))).groupBy(sales.customerId);
-  const metrics = new Map(totals.map((row: any) => [row.customerId, row]));
+  const metrics = new Map<string, { orderCount: number; lifetimeSpendMinor: number }>();
+  for (const row of totals) {
+    if (row.customerId) metrics.set(row.customerId, {
+      orderCount: Number(row.orderCount),
+      lifetimeSpendMinor: Number(row.lifetimeSpendMinor)
+    });
+  }
   return rows.map((customer: any) => {
     const metric = metrics.get(customer.id) ?? { orderCount: 0, lifetimeSpendMinor: 0 };
     return { ...customer, orderCount: metric.orderCount, lifetimeSpendMinor: metric.lifetimeSpendMinor };

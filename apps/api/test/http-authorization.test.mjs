@@ -122,6 +122,10 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
       });
       assert.equal(allowedRead.statusCode, 200);
       assert.deepEqual(allowedRead.json(), { products: [] });
+      assert.equal(allowedRead.headers["cache-control"], "no-store");
+      assert.equal(allowedRead.headers["x-content-type-options"], "nosniff");
+      assert.equal(allowedRead.headers["x-frame-options"], "DENY");
+      assert.equal(allowedRead.headers["referrer-policy"], "no-referrer");
 
       const deniedWrite = await app.inject({
         method: "POST", url: "/products",

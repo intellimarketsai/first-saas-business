@@ -160,6 +160,13 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   app.addHook("onClose", async () => {
     if (databasePromise) await (await databasePromise).close();
   });
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+    return payload;
+  });
   app.addHook("preHandler", async (request, reply) => {
     const route = request.routeOptions.url;
     if (route === "/health" || route === "/ready") return;

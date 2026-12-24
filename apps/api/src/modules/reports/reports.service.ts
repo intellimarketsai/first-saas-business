@@ -8,6 +8,11 @@ import {
 import { assertPermission } from "../business/business.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
+type BusinessIntelligenceContext = RetailBusinessContext & {
+  membershipId: string;
+  storeAccessMode: "all_stores" | "selected_stores";
+};
+
 export class ReportValidationError extends Error {
   constructor(message: string) { super(message); this.name = "ReportValidationError"; }
 }
@@ -173,7 +178,7 @@ function dateInZone(value: Date, timeZone: string) {
   return `${fields.year}-${fields.month}-${fields.day}`;
 }
 
-export async function getBusinessIntelligence(db: any, context: RetailBusinessContext, input: {
+export async function getBusinessIntelligence(db: any, context: BusinessIntelligenceContext, input: {
   from: string; to: string; scope?: "current_store" | "accessible_stores";
 }) {
   assertPermission(context, "reports.read");
@@ -383,7 +388,7 @@ export async function getBusinessIntelligence(db: any, context: RetailBusinessCo
     if (quantity <= rule.reorderPointMicros) lowStockCount++;
   }
   const unitsOnHandMicros = total(balanceRows, "quantityMicros");
-  const outstandingByInvoice = new Map(invoiceRows.map((row: any) => [row.id, row.totalMinor]));
+  const outstandingByInvoice = new Map<string, number>(invoiceRows.map((row: any) => [row.id, Number(row.totalMinor)] as [string, number]));
   for (const payment of invoicePayments) {
     outstandingByInvoice.set(payment.supplierInvoiceId,
       Math.max(0, Number(outstandingByInvoice.get(payment.supplierInvoiceId) ?? 0) - payment.amountMinor));

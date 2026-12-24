@@ -39,6 +39,7 @@ export default function LoginPage() {
         <button className="primary-button" disabled={loading}>{loading ? "Signing in…" : "Sign in"}</button>
         <p className="auth-switch"><Link href="/forgot-password">Forgot your password?</Link></p>
         <p className="auth-switch">New to Business OS? <Link href="/signup">Create an account</Link></p>
+        <p className="auth-switch"><Link href="/terms-and-conditions">Terms</Link> · <Link href="/privacy-policy">Privacy</Link> · <Link href="/refund-cancellation-policy">Refunds & cancellation</Link></p>
       </form></section>
     </main>
   );

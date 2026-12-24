@@ -6,6 +6,7 @@ import {
 } from "../../db/schema.js";
 import { BusinessAccessDeniedError } from "../business/business.service.js";
 
+export class SetupValidationError extends Error { constructor(message: string) { super(message); this.name = "SetupValidationError"; } }
 const allowedSteps = new Set(["business_profile", "store_profile", "catalogue", "opening_stock", "suppliers", "customers", "team", "finance", "pos_test", "hardware"]);
 function requireOwner(context: any) {
   if (context.roleKey !== "owner" && context.roleKey !== "admin") {
@@ -21,12 +22,12 @@ export async function updateBusinessProfile(db: any, context: any, input: {
 }) {
   requireOwner(context);
   const allowedTypes = ["supermarket", "grocery", "department_store", "convenience_store", "other"];
-  if (input.businessType && !allowedTypes.includes(input.businessType)) throw new Error("Choose a supported business type.");
-  if (input.phone && !/^[+0-9 ()-]{7,24}$/.test(input.phone)) throw new Error("Enter a valid business phone number.");
-  if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new Error("Enter a valid business email.");
-  if (input.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(input.gstin.toUpperCase())) throw new Error("Enter a valid 15-character GSTIN.");
+  if (input.businessType && !allowedTypes.includes(input.businessType)) throw new SetupValidationError("Choose a supported business type.");
+  if (input.phone && !/^[+0-9 ()-]{7,24}$/.test(input.phone)) throw new SetupValidationError("Enter a valid business phone number.");
+  if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new SetupValidationError("Enter a valid business email.");
+  if (input.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(input.gstin.toUpperCase())) throw new SetupValidationError("Enter a valid 15-character GSTIN.");
   const [business] = await db.select().from(businesses).where(eq(businesses.id, context.businessId)).limit(1);
-  if (!business) throw new Error("Business not found.");
+  if (!business) throw new SetupValidationError("Business not found.");
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   for (const key of ["businessType", "legalName", "phone", "email", "gstin"] as const) {
     if (input[key] !== undefined) patch[key] = input[key]?.trim() || null;
@@ -44,13 +45,13 @@ export async function updateBusinessProfile(db: any, context: any, input: {
 }
 export async function saveSetupStep(db: any, context: any, stepKey: string, payload: Record<string, unknown>) {
   requireOwner(context);
-  if (!allowedSteps.has(stepKey)) throw new Error("Unknown setup step.");
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length > 20) throw new Error("Setup step data must be a small object.");
+  if (!allowedSteps.has(stepKey)) throw new SetupValidationError("Unknown setup step.");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || Object.keys(payload).length > 20) throw new SetupValidationError("Setup step data must be a small object.");
   const serialized = JSON.stringify(payload);
-  if (serialized.length > 10000) throw new Error("Setup step data exceeds the 10 KB limit.");
+  if (serialized.length > 10000) throw new SetupValidationError("Setup step data exceeds the 10 KB limit.");
   for (const value of Object.values(payload)) {
-    if (typeof value === "string" && value.length > 1000) throw new Error("A setup value is too long.");
-    if (value !== null && !["string", "number", "boolean"].includes(typeof value)) throw new Error("Nested objects and files are not accepted in setup step data.");
+    if (typeof value === "string" && value.length > 1000) throw new SetupValidationError("A setup value is too long.");
+    if (value !== null && !["string", "number", "boolean"].includes(typeof value)) throw new SetupValidationError("Nested objects and files are not accepted in setup step data.");
   }
   const now = new Date();
   const [existing] = await db.select().from(businessSetupProgress)
@@ -74,7 +75,6 @@ export async function saveSetupStep(db: any, context: any, stepKey: string, payl
 export async function getSetupReadiness(db: any, context: any) {
   const [business] = await db.select().from(businesses).where(eq(businesses.id, context.businessId)).limit(1);
   const [store] = await db.select().from(stores).where(and(eq(stores.businessId, context.businessId), eq(stores.id, context.storeId))).limit(1);
-  const [progress] = await db.select().from(businessSetupProgress).where(eq(businessSetupProgress.businessId, context.businessId));
   const progressRows = await db.select().from(businessSetupProgress).where(eq(businessSetupProgress.businessId, context.businessId));
   const productCount = await count(db, products, and(eq(products.businessId, context.businessId), eq(products.isActive, true)));
   const openingMovementCount = await count(db, inventoryMovements, and(

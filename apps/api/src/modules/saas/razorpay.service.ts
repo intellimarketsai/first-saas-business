@@ -1,5 +1,5 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import {
   auditEvents, businessSubscriptions, saasPlans, subscriptionInvoices,
   subscriptionPayments, subscriptionWebhookEvents
@@ -33,7 +33,9 @@ function razorpayCredentials() {
 }
 function providerPlanEnv(code: string) {
   const name = code === "starter" ? "RAZORPAY_PLAN_STARTER" : code === "growth" ? "RAZORPAY_PLAN_GROWTH" : "RAZORPAY_PLAN_SCALE";
-  return requiredEnv(name);
+  const value = requiredEnv(name);
+  if (!/^plan_[A-Za-z0-9]+$/.test(value)) throw new BillingConflictError(`${name} must contain a valid Razorpay Plan ID.`);
+  return value;
 }
 async function razorpayRequest(path: string, method: "GET" | "POST", body?: Record<string, unknown>) {
   const { keyId, keySecret } = razorpayCredentials();
@@ -58,7 +60,7 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
   if (!plan) throw new BillingValidationError("The selected plan is unavailable.");
   const [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId, context.businessId)).limit(1);
   if (!subscription) throw new BillingConflictError("Create the business workspace before starting billing.");
-  if (subscription.providerSubscriptionId && ["created", "authenticated", "pending", "active"].includes(subscription.providerStatus ?? "")) {
+  if (subscription.providerStatus === "creating" || (subscription.providerSubscriptionId && !["cancelled", "completed", "expired"].includes(subscription.providerStatus ?? ""))) {
     throw new BillingConflictError("A Razorpay subscription is already linked. Finish or cancel that mandate before creating another.");
   }
   if (subscription.status === "active" && subscription.planId === plan.id) {
@@ -72,8 +74,17 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
   }
   const startAt = planCode === "growth" && subscription.status === "trialing" && subscription.trialEndsAt
     ? Math.floor(subscription.trialEndsAt.getTime() / 1000) : undefined;
+  const [reserved] = await db.update(businessSubscriptions).set({
+    provider: "razorpay", providerPlanCode: planCode, providerStatus: "creating", updatedAt: new Date()
+  }).where(and(
+    eq(businessSubscriptions.id, subscription.id),
+    or(isNull(businessSubscriptions.providerStatus), inArray(businessSubscriptions.providerStatus, ["cancelled", "completed", "expired"]))
+  )).returning({ id: businessSubscriptions.id });
+  if (!reserved) throw new BillingConflictError("A subscription checkout is already being created or is already linked to this business.");
   const totalCount = plan.billingInterval === "yearly" ? 10 : 120;
-  const provider = await razorpayRequest("/subscriptions", "POST", {
+  let provider: Record<string, any>;
+  try {
+    provider = await razorpayRequest("/subscriptions", "POST", {
     plan_id: providerPlanId,
     total_count: totalCount,
     customer_notify: true,
@@ -83,7 +94,13 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
       local_subscription_id: subscription.id,
       plan_code: planCode
     }
-  });
+    });
+  } catch (error) {
+    await db.update(businessSubscriptions).set({
+      provider: null, providerPlanCode: null, providerStatus: null, updatedAt: new Date()
+    }).where(and(eq(businessSubscriptions.id, subscription.id), isNull(businessSubscriptions.providerSubscriptionId)));
+    throw error;
+  }
   if (!provider.id || typeof provider.id !== "string") throw new BillingConflictError("Razorpay did not return a subscription ID.");
   const now = new Date();
   await db.transaction(async (tx: any) => {

@@ -40,12 +40,15 @@ import {
 } from "./modules/purchasing/supplier-payables.service.js";
 
 type AccessTokenVerifier = (accessToken: string) => Promise<VerifiedIdentity | null>;
+const verifiedIdentities = new WeakMap<FastifyRequest, VerifiedIdentity>();
 
 async function authenticatedIdentity(
   request: FastifyRequest,
   reply: FastifyReply,
   verifyAccessToken?: AccessTokenVerifier
 ): Promise<VerifiedIdentity | null> {
+  const cachedIdentity = verifiedIdentities.get(request);
+  if (cachedIdentity) return cachedIdentity;
   let verify: AccessTokenVerifier;
   try {
     verify = verifyAccessToken ?? ((token) => createSupabaseAuth().verifyAccessToken(token));
@@ -69,6 +72,7 @@ async function authenticatedIdentity(
     reply.code(403).send({ error: "Verify your email address before using business features." });
     return null;
   }
+  verifiedIdentities.set(request, identity);
   return identity;
 }
 
@@ -155,6 +159,12 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
   app.addHook("onClose", async () => {
     if (databasePromise) await (await databasePromise).close();
+  });
+  app.addHook("preHandler", async (request, reply) => {
+    const route = request.routeOptions.url;
+    if (route === "/health" || route === "/ready") return;
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
   });
 
   const allowedOrigins = (process.env.WEB_ORIGINS || "http://localhost:3000")

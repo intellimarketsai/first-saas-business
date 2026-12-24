@@ -28,7 +28,7 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let currentUserId: string | null = null;
-    const supabaseClient = getSupabaseClient();
+    const supabaseClient = getSupabaseClient()!;
     if (!supabaseClient) { setReady(true); return; }
 
     async function initialize() {

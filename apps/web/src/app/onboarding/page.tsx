@@ -44,7 +44,7 @@ function OnboardingForm() {
         body: { businessName: businessName.trim(), storeName: storeName.trim(), storeCode: storeCode.trim().toUpperCase(), currencyCode: "INR", timeZone: "Asia/Kolkata" }
       });
       setSelection(result.business.id, result.store.id);
-      router.replace("/dashboard");
+      router.replace("/setup");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create your business.");
     } finally { setLoading(false); }

@@ -403,3 +403,5 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 .ai-finding small,.ai-safety p { color:var(--muted,#687386); font-size:12px; }
 .ai-safety { margin-top:16px; line-height:1.6; }
 @media(max-width:560px){.ai-finding .panel-heading{flex-direction:row}}
+
+.plan-card{border:1px solid var(--border);border-radius:14px;padding:20px;background:var(--surface);min-width:0}.plan-card h3{margin:0;font-size:18px}.plan-card p{color:var(--muted);min-height:48px}.plan-card ul{padding-left:20px;color:var(--muted);line-height:1.9}.plan-price{display:block;font-size:24px;margin:14px 0}.plan-price small{font-size:13px;color:var(--muted);font-weight:400}.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.success-banner{padding:12px 14px;border:1px solid #86b89a;border-radius:10px;background:#eaf7ee;color:#245b36;margin-bottom:14px}

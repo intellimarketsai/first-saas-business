@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
-  auditEvents, businesses, membershipStoreAccess, memberships, permissions,
+  auditEvents, businesses, businessSubscriptions, membershipStoreAccess, memberships, permissions,
   rolePermissions, roles, stores, users, storeDaySessions
 } from "../../db/schema.js";
 import type { VerifiedIdentity } from "../auth/supabase-auth.js";
@@ -104,6 +104,8 @@ export async function createBusinessWorkspace(db: any, input: {
       id: businessId, name: values.businessName, slug: makeSlug(values.businessName, businessId),
       createdByUserId: owner.id, currencyCode: values.currencyCode, timeZone: values.timeZone
     }).returning();
+
+    await tx.insert(businessSubscriptions).values({ id: randomUUID(), businessId, planId: "plan_starter", status: "active", startsAt: now });
 
     const [store] = await tx.insert(stores).values({
       id: storeId, businessId, code: values.storeCode, name: values.storeName, timeZone: values.timeZone

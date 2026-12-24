@@ -39,6 +39,7 @@ import { AccountingConflictError, AccountingValidationError, createJournalEntry,
 import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
+import { getSubscriptionOverview, listSubscriptionPlans, listSubscriptionInvoices, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription, assertPlanCapacity, SubscriptionValidationError, SubscriptionConflictError } from "./modules/saas/subscription.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
@@ -108,10 +109,10 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof AgentValidationError || error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
+  if (error instanceof SubscriptionValidationError || error instanceof AgentValidationError || error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
     return reply.code(400).send({ error: error.message });
   }
-  if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError || error instanceof AccountingConflictError) {
+  if (error instanceof SubscriptionConflictError || error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError || error instanceof AccountingConflictError) {
     return reply.code(409).send({ error: error.message });
   }
   return reply.code(503).send({ error: "The requested operation is temporarily unavailable." });
@@ -306,6 +307,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
+      await assertPlanCapacity(database.db, context.businessId, "products");
       const product = await createProduct(database.db, context, request.body);
       return reply.code(201).send({ product });
     } catch (error) {
@@ -559,6 +561,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       const database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
+      await assertPlanCapacity(database.db, context.businessId, "products", request.body.items.length);
       return await importProducts(database.db, context, request.body.items);
     } catch (error) {
       return sendDomainError(reply, error);
@@ -1068,6 +1071,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       const database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
       if (context.businessId !== request.params.businessId) throw new BusinessAccessDeniedError();
+      await assertPlanCapacity(database.db, context.businessId, "stores");
       return reply.code(201).send({ store: await createStore(database.db, context, request.body) });
     } catch (error) { return sendDomainError(reply, error); }
   });
@@ -1386,6 +1390,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
+      await assertPlanCapacity(database.db, context.businessId, "users");
       const result = await addTeamMember(database.db, context, request.body);
       return reply.code(201).send(result);
     } catch (error) {
@@ -1417,6 +1422,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       const database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
+      await assertPlanCapacity(database.db, context.businessId, "users");
       const originHeader = request.headers.origin;
       const inviteOrigin = typeof originHeader === "string" && allowedOrigins.includes(originHeader)
         ? originHeader : allowedOrigins[0];
@@ -1507,6 +1513,43 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     });
   }
 
+
+
+  app.get("/saas/plans", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return {plans:await listSubscriptionPlans(database.db),businessId:context.businessId}; }
+    catch(error){ return sendDomainError(reply,error); }
+  });
+  app.get("/saas/subscription", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return await getSubscriptionOverview(database.db,context); }
+    catch(error){ return sendDomainError(reply,error); }
+  });
+  app.get("/saas/invoices", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return {invoices:await listSubscriptionInvoices(database.db,context)}; }
+    catch(error){ return sendDomainError(reply,error); }
+  });
+  app.post("/saas/subscription/trial", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return reply.code(201).send(await startSubscriptionTrial(database.db,context)); }
+    catch(error){ return sendDomainError(reply,error); }
+  });
+  app.post<{Body:{planCode:string;message?:string}} >("/saas/plan-requests", {schema:{body:{type:"object",additionalProperties:false,required:["planCode"],properties:{planCode:{type:"string",minLength:1,maxLength:40},message:{type:"string",maxLength:1000}}}}}, async (request,reply)=>{
+    const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return reply.code(201).send(await requestSubscriptionPlan(database.db,context,request.body));}
+    catch(error){return sendDomainError(reply,error);}
+  });
+  app.post("/saas/subscription/cancel", async (request,reply)=>{
+    const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return await cancelSubscriptionAtPeriodEnd(database.db,context);}
+    catch(error){return sendDomainError(reply,error);}
+  });
+  app.post("/saas/subscription/reactivate", async (request,reply)=>{
+    const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request);return await reactivateSubscription(database.db,context);}
+    catch(error){return sendDomainError(reply,error);}
+  });
 
   app.get("/business-context", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);

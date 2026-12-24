@@ -851,7 +851,103 @@ export const journalLines = sqliteTable("journal_lines", {
   index("journal_lines_account_idx").on(table.businessId, table.accountId)
 ]);
 
-export const schema = {
+
+export const saasPlans = sqliteTable("saas_plans", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull(),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  billingMode: text("billing_mode", { enum: ["free", "contact_sales"] }).notNull(),
+  monthlyPriceMinor: integer("monthly_price_minor"),
+  currencyCode: text("currency_code").notNull().default("INR"),
+  trialDays: integer("trial_days").notNull().default(0),
+  maxStores: integer("max_stores"),
+  maxUsers: integer("max_users"),
+  maxProducts: integer("max_products"),
+  featureFlags: text("feature_flags", { mode: "json" }).$type<string[]>().notNull().default([]),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [uniqueIndex("saas_plans_code_unique").on(table.code)]);
+
+export const businessSubscriptions = sqliteTable("business_subscriptions", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  planId: text("plan_id").notNull().references(() => saasPlans.id, { onDelete: "restrict" }),
+  status: text("status", { enum: ["trialing", "active", "past_due", "canceled", "expired"] }).notNull().default("active"),
+  startsAt: integer("starts_at", { mode: "timestamp_ms" }).notNull(),
+  currentPeriodStart: integer("current_period_start", { mode: "timestamp_ms" }),
+  currentPeriodEnd: integer("current_period_end", { mode: "timestamp_ms" }),
+  trialStartedAt: integer("trial_started_at", { mode: "timestamp_ms" }),
+  trialEndsAt: integer("trial_ends_at", { mode: "timestamp_ms" }),
+  cancelAtPeriodEnd: integer("cancel_at_period_end", { mode: "boolean" }).notNull().default(false),
+  canceledAt: integer("canceled_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("business_subscriptions_business_unique").on(table.businessId),
+  uniqueIndex("business_subscriptions_id_business_unique").on(table.businessId, table.id),
+  index("business_subscriptions_status_idx").on(table.status, table.currentPeriodEnd)
+]);
+
+export const subscriptionPlanRequests = sqliteTable("subscription_plan_requests", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  requestedPlanId: text("requested_plan_id").notNull().references(() => saasPlans.id, { onDelete: "restrict" }),
+  status: text("status", { enum: ["pending", "approved", "rejected", "cancelled"] }).notNull().default("pending"),
+  message: text("message"),
+  requestedByUserId: text("requested_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  reviewedByUserId: text("reviewed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  reviewedAt: integer("reviewed_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt()
+}, (table) => [
+  index("subscription_plan_requests_business_status_idx").on(table.businessId, table.status, table.createdAt)
+]);
+
+export const subscriptionInvoices = sqliteTable("subscription_invoices", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),
+  subscriptionId: text("subscription_id").notNull(),
+  invoiceNumber: text("invoice_number").notNull(),
+  status: text("status", { enum: ["draft", "open", "paid", "void", "uncollectible"] }).notNull().default("draft"),
+  currencyCode: text("currency_code").notNull().default("INR"),
+  subtotalMinor: integer("subtotal_minor").notNull(),
+  taxMinor: integer("tax_minor").notNull().default(0),
+  totalMinor: integer("total_minor").notNull(),
+  amountPaidMinor: integer("amount_paid_minor").notNull().default(0),
+  periodStart: integer("period_start", { mode: "timestamp_ms" }),
+  periodEnd: integer("period_end", { mode: "timestamp_ms" }),
+  dueAt: integer("due_at", { mode: "timestamp_ms" }),
+  paidAt: integer("paid_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("subscription_invoices_business_number_unique").on(table.businessId, table.invoiceNumber),
+  foreignKey({ name: "subscription_invoices_subscription_fk", columns: [table.businessId, table.subscriptionId], foreignColumns: [businessSubscriptions.businessId, businessSubscriptions.id] }).onDelete("restrict"),
+  index("subscription_invoices_business_created_idx").on(table.businessId, table.createdAt)
+]);
+
+export const subscriptionPayments = sqliteTable("subscription_payments", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull(),
+  invoiceId: text("invoice_id").notNull(),
+  provider: text("provider").notNull(),
+  providerPaymentId: text("provider_payment_id"),
+  status: text("status", { enum: ["pending", "succeeded", "failed", "refunded"] }).notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currencyCode: text("currency_code").notNull().default("INR"),
+  idempotencyKey: text("idempotency_key").notNull(),
+  reference: text("reference"),
+  createdAt: createdAt()
+}, (table) => [
+  uniqueIndex("subscription_payments_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("subscription_payments_idempotency_unique").on(table.businessId, table.idempotencyKey),
+  uniqueIndex("subscription_payments_provider_payment_unique").on(table.provider, table.providerPaymentId),
+  foreignKey({ name: "subscription_payments_invoice_fk", columns: [table.businessId, table.invoiceId], foreignColumns: [subscriptionInvoices.businessId, subscriptionInvoices.id] }).onDelete("restrict"),
+  index("subscription_payments_invoice_idx").on(table.businessId, table.invoiceId, table.createdAt)
+]);
+
+\nexport const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
   products, productBarcodes, inventoryMovements, inventoryBalances, inventoryReorderLevels, inventoryCounts, inventoryCountItems,
@@ -861,5 +957,6 @@ export const schema = {
   storeDaySessions, cashDrawerEvents,
   storeOperatingSchedules, expenses, customers,
   supplierInvoices, supplierInvoicePayments, purchaseOrders, purchaseOrderItems,
-  ledgerAccounts, journalEntries, journalLines
+  ledgerAccounts, journalEntries, journalLines,
+  saasPlans, businessSubscriptions, subscriptionPlanRequests, subscriptionInvoices, subscriptionPayments
 };

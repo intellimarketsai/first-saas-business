@@ -71,7 +71,7 @@
 
 ## Known gaps — not production-ready
 - A real Supabase project and production secrets still need to be configured; password recovery and email-delivered team invitations are not implemented.
-- Business routes currently perform explicit server-side authentication, tenant-context and service-permission checks. A shared route pre-handler is not yet in place, so new routes must follow the existing guard pattern and receive authorization tests.
+- A shared pre-handler now authenticates every API route except liveness/readiness; verified identity is cached per request so route handlers do not repeat Supabase verification. Business/store context and permission checks remain explicit in route/service code, with representative tenant/store and role-denial integration tests.
 - No purchase orders, invoice line matching, supplier credits/debit notes, AP aging or supplier statement reconciliation.
 - No double-entry accounting, bank reconciliation, tax-deductible expense treatment or financial close.
 - No COGS/margin calculations, inventory valuation, tax reporting or downloadable management reports.
@@ -88,7 +88,7 @@
 
 ## Next vertical slices
 1. Expand authenticated HTTP integration tests across all business modules, role combinations and selected-store memberships.
-2. Consolidate route authentication and tenant resolution into a shared pre-handler without weakening existing service-level permission checks.
+2. Consolidate business/store context resolution where route semantics allow, while retaining service-level permission checks and the shared authentication pre-handler.
 3. Add purchase orders, invoice line matching, supplier credits/debit notes and supplier statement reconciliation.
 4. Add exchanges, provider refund integration and payment settlement reconciliation.
 5. Add employee shifts, cashier-specific tills, handovers and approval-controlled cash adjustments.

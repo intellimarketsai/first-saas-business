@@ -31,8 +31,8 @@ export async function startInventoryCount(db: any, context: RetailBusinessContex
       .where(and(eq(products.businessId, context.businessId), eq(products.isActive, true))).orderBy(asc(products.name));
     if (catalog.length) await tx.insert(inventoryCountItems).values(catalog.map((p: any) => ({ id: randomUUID(), businessId: context.businessId, storeId, countId, productId: p.productId, skuSnapshot: p.sku, productNameSnapshot: p.name, expectedQuantityMicros: p.quantity })));
     await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: "inventory.count.started", entityType: "inventory_count", entityId: countId, metadata: { storeId, countNumber, itemCount: catalog.length } });
-    return { count, items: catalog.map((p: any) => ({ ...p, countedQuantityMicros: null, varianceMicros: null })) };
-  }, { behavior: "immediate" }))));
+    return { count, items: catalog.map((p: any) => ({ productId: p.productId, skuSnapshot: p.sku, productNameSnapshot: p.name, expectedQuantityMicros: p.quantity, countedQuantityMicros: null, varianceMicros: null })) };
+  }, { behavior: "immediate" })));
 }
 export async function listInventoryCounts(db: any, context: RetailBusinessContext, limit = 30) {
   assertPermission(context, "inventory.read");
@@ -60,7 +60,7 @@ export async function recordInventoryCountItem(db: any, context: RetailBusinessC
     if (!item) throw new InventoryCountValidationError("Product is not part of this stock count.");
     const [updated] = await tx.update(inventoryCountItems).set({ countedQuantityMicros, varianceMicros: countedQuantityMicros - item.expectedQuantityMicros, countedAt: new Date() }).where(eq(inventoryCountItems.id, item.id)).returning();
     return updated;
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }
 export async function completeInventoryCount(db: any, context: RetailBusinessContext, countId: string) {
   assertPermission(context, "inventory.write");
@@ -89,5 +89,5 @@ export async function completeInventoryCount(db: any, context: RetailBusinessCon
     const [completed] = await tx.update(inventoryCounts).set({ status: "completed", completedByUserId: context.userId, completedAt: now }).where(and(eq(inventoryCounts.id, countId), eq(inventoryCounts.status, "draft"))).returning();
     await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: "inventory.count.completed", entityType: "inventory_count", entityId: countId, metadata: { storeId, countNumber: count.countNumber, itemCount: items.length, adjustedItems: items.filter((item: any) => item.countedQuantityMicros !== item.expectedQuantityMicros).length } });
     return { count: completed, replayed: false };
-  }, { behavior: "immediate" }))));
+  }, { behavior: "immediate" })));
 }

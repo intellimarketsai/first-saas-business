@@ -718,6 +718,7 @@ export const inventoryCounts = sqliteTable("inventory_counts", {
   completedAt: integer("completed_at", { mode: "timestamp_ms" })
 }, (table) => [
   uniqueIndex("inventory_counts_business_id_unique").on(table.businessId, table.id),
+  uniqueIndex("inventory_counts_business_store_id_unique").on(table.businessId, table.storeId, table.id),
   uniqueIndex("inventory_counts_number_unique").on(table.businessId, table.storeId, table.countNumber),
   foreignKey({ name: "inventory_counts_store_fk", columns: [table.businessId, table.storeId], foreignColumns: [stores.businessId, stores.id] }).onDelete("restrict"),
   index("inventory_counts_store_started_idx").on(table.businessId, table.storeId, table.startedAt)

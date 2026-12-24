@@ -31,7 +31,8 @@
 - Append-only inventory movement ledger and transactionally maintained store/product balances.
 - Integer quantity precision (millionths of base unit) and integer money precision (paise).
 - Inventory idempotency and non-negative stock protection.
-- Physical stocktake/cycle-count workflow with draft snapshots, per-product counted quantities, variance review, stale-snapshot protection, atomic completion and immutable adjustment movements.\n- Store-specific reorder points and suggested reorder quantities; low-stock API reports below-threshold and zero-balance products without leaking other stores.
+- Physical stocktake/cycle-count workflow with draft snapshots, per-product counted quantities, variance review, stale-snapshot protection, atomic completion and immutable adjustment movements.
+- Store-specific reorder points and suggested reorder quantities; low-stock API reports below-threshold and zero-balance products without leaking other stores.
 - Atomic inter-store stock transfers: both stores must be active and accessible to the actor; paired transfer-out/transfer-in ledger entries, source/destination balance updates and audit event commit together. Transfer retries are idempotent and mismatched key reuse is rejected.
 - Per-store low-stock monitoring with configurable reorder point and suggested replenishment quantity; zero-stock products are included once a reorder rule exists. Reorder-rule changes are permission-gated and audited.
 - Atomic POS checkout using catalogue prices, per-line discounts/tax, split payment allocations, store-scoped receipt numbering and idempotent requests.

@@ -10,6 +10,7 @@ CREATE TABLE inventory_counts (
   started_at INTEGER NOT NULL,
   completed_at INTEGER,
   CONSTRAINT inventory_counts_business_id_unique UNIQUE (business_id, id),
+  CONSTRAINT inventory_counts_business_store_id_unique UNIQUE (business_id, store_id, id),
   CONSTRAINT inventory_counts_number_unique UNIQUE (business_id, store_id, count_number),
   CONSTRAINT inventory_counts_store_fk FOREIGN KEY (business_id, store_id) REFERENCES stores (business_id, id) ON DELETE RESTRICT
 );

@@ -140,3 +140,14 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - Accounting reports are generated from posted ledger lines; no AI-generated figures or mutable aggregate balances are used.
 - Boundaries requiring qualified accounting/tax review: GST invoice-level input-tax capture and HSN/rate reconciliation, credit notes/debit notes, TDS, statutory GST returns, e-invoice/e-way bill, bank/payment-provider settlement matching, inventory valuation and COGS, fiscal-period locks/year-end closing, multi-currency and audit export. Supplier invoice total is currently posted to inventory asset as a gross amount because invoice-line tax breakdown is not captured.
 - Finance remains a management ledger, not a certified statutory accounting/tax filing system. Do not use it for statutory filing or live financial close until the listed controls and professional validation are completed.
+
+
+## Part 10 — Staff & team management
+- Expanded team membership into a staff directory with employee code, phone, job title, employment type, start date and internal notes. Staff records are scoped to the business membership; employee codes are case-insensitively unique within a business.
+- Added audited role reassignment and store-access reassignment. Store assignments are validated against active stores in the same business and replaced transactionally.
+- Added suspend/reactivate lifecycle for active staff. Suspended memberships immediately lose business access; removed memberships remain irreversible, and owner membership is protected from staff-level changes.
+- Staff profile, role, store and status mutations are permission-gated, business-scoped and audited. Personal data is minimized; no payroll or bank details are stored.
+- Added migration `0018_staff_profiles.sql` and automated tests for profile validation, role/store reassignment, access denial after suspension, reactivation and owner protection.
+
+### Part 10 boundaries
+- Employee attendance, shifts/rosters, cashier till assignment and handover, payroll, leave, biometric devices, statutory HR compliance and custom role/permission designer remain separate future slices. Existing fixed system roles are reassigned but their permission matrix is not edited by this module.

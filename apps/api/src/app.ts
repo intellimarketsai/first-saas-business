@@ -38,7 +38,7 @@ import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpens
 import { AccountingConflictError, AccountingValidationError, createJournalEntry, getBalanceSheet, getGeneralLedger, getProfitAndLoss, getTrialBalance, listJournalEntries, listLedgerAccounts, reverseJournalEntry } from "./modules/finance/accounting.service.js";
 import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
-import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
+import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
   SupplierPayableConflictError, SupplierPayableValidationError
@@ -1405,6 +1405,66 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       return sendDomainError(reply, error);
     }
   });
+
+  app.patch<{
+    Params: { membershipId: string };
+    Body: {
+      roleKey?: string;
+      storeAccessMode?: "all_stores" | "selected_stores";
+      storeIds?: string[];
+      profile?: {
+        employeeCode?: string | null; phone?: string | null; jobTitle?: string | null;
+        employmentType?: "full_time" | "part_time" | "contract" | "temporary" | null;
+        startDate?: string | null; notes?: string | null;
+      };
+    };
+  }>("/team/members/:membershipId", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        properties: {
+          roleKey: { type: "string", enum: ["admin", "manager", "cashier", "inventory"] },
+          storeAccessMode: { type: "string", enum: ["all_stores", "selected_stores"] },
+          storeIds: { type: "array", maxItems: 50, uniqueItems: true, items: { type: "string", minLength: 1 } },
+          profile: {
+            type: "object", additionalProperties: false,
+            properties: {
+              employeeCode: { type: ["string", "null"], maxLength: 40 },
+              phone: { type: ["string", "null"], maxLength: 30 },
+              jobTitle: { type: ["string", "null"], maxLength: 80 },
+              employmentType: { type: ["string", "null"], enum: ["full_time", "part_time", "contract", "temporary", null] },
+              startDate: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              notes: { type: ["string", "null"], maxLength: 1000 }
+            }
+          }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return await updateTeamMember(database.db, context, request.params.membershipId, request.body);
+    } catch (error) {
+      return sendDomainError(reply, error);
+    }
+  });
+
+  for (const [action, status] of [["suspend", "suspended"], ["reactivate", "active"]] as const) {
+    app.post<{ Params: { membershipId: string } }>(`/team/members/:membershipId/${action}`, async (request, reply) => {
+      const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+      if (!identity) return reply;
+      try {
+        const database = await getDatabase();
+        const context = await authorizedBusinessContext(database, identity, request);
+        return await setTeamMemberStatus(database.db, context, request.params.membershipId, status);
+      } catch (error) {
+        return sendDomainError(reply, error);
+      }
+    });
+  }
 
 
   app.get("/business-context", async (request, reply) => {

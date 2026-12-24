@@ -25,3 +25,12 @@ No Supabase service-role credential is used by the application API for this work
 - No granular per-action approval workflow.
 
 A team member must never gain access merely because their email matches an existing user. The business membership and store assignment are the authorization boundary.
+
+
+## Staff records and lifecycle
+
+Staff profiles are business-membership scoped and store only operational HR metadata: employee code, phone, job title, employment type, start date and internal notes. Do not store payroll, bank, identity-document or health information in this profile table.
+
+Business administrators with `members.manage` can reassign one of the fixed system roles, replace store access, suspend an active membership, reactivate a suspended membership, or permanently remove access. Suspended and removed memberships cannot resolve business context. Removed memberships are not reactivated; invite a user again only after a deliberate membership-recovery policy is defined. Owner membership is protected from these staff actions.
+
+Every role, store, profile and status mutation emits an audit event. The staff module does not manage Supabase credentials or disable a person's global Supabase account; suspension is business-specific access control.

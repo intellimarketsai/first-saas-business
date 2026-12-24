@@ -124,6 +124,28 @@ export const membershipStoreAccess = sqliteTable("membership_store_access", {
   index("membership_store_access_business_idx").on(table.businessId)
 ]);
 
+export const staffProfiles = sqliteTable("staff_profiles", {
+  id: text("id").primaryKey(),
+  businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+  membershipId: text("membership_id").notNull(),
+  employeeCode: text("employee_code"),
+  phone: text("phone"),
+  jobTitle: text("job_title"),
+  employmentType: text("employment_type", { enum: ["full_time", "part_time", "contract", "temporary"] }),
+  startDate: text("start_date"),
+  notes: text("notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt()
+}, (table) => [
+  uniqueIndex("staff_profiles_membership_unique").on(table.businessId, table.membershipId),
+  uniqueIndex("staff_profiles_employee_code_unique").on(table.businessId, sql`lower(${table.employeeCode})`).where(sql`${table.employeeCode} IS NOT NULL`),
+  foreignKey({
+    name: "staff_profiles_membership_fk",
+    columns: [table.businessId, table.membershipId],
+    foreignColumns: [memberships.businessId, memberships.id]
+  }).onDelete("cascade")
+]);
+
 export const auditEvents = sqliteTable("audit_events", {
   id: text("id").primaryKey(),
   businessId: text("business_id").notNull().references(() => businesses.id, { onDelete: "restrict" }),

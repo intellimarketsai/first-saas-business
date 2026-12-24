@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { auditEvents, businessSubscriptions, businesses, memberships, products, saasPlans, stores, subscriptionInvoices, subscriptionPlanRequests } from "../../db/schema.js";
 import { BusinessAccessDeniedError } from "../business/business.service.js";
+import { cancelRazorpaySubscription } from "./razorpay.service.js";
 
 export class SubscriptionValidationError extends Error {
   constructor(message: string) { super(message); this.name = "SubscriptionValidationError"; }
@@ -82,9 +83,15 @@ export async function cancelSubscriptionAtPeriodEnd(db:any,context:any) {
   requireOwner(context);
   const subscription=await ensureSubscription(db,context.businessId);
   if(subscription.status==="canceled") throw new SubscriptionConflictError("The subscription is already canceled.");
-  if(!subscription.currentPeriodEnd) throw new SubscriptionConflictError("This free subscription has no paid billing period to cancel.");
+  if(!subscription.currentPeriodEnd && subscription.status !== "trialing") throw new SubscriptionConflictError("This subscription has no active billing period to cancel.");
+  let providerStatus = subscription.providerStatus;
+  if (subscription.provider === "razorpay" && subscription.providerSubscriptionId) {
+    const cycleEnd = subscription.status === "active" && Boolean(subscription.currentPeriodEnd && subscription.currentPeriodEnd > new Date());
+    const result = await cancelRazorpaySubscription(subscription.providerSubscriptionId, cycleEnd);
+    providerStatus = result.status ?? providerStatus;
+  }
   await db.transaction(async(tx:any)=>{
-    await tx.update(businessSubscriptions).set({cancelAtPeriodEnd:true,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
+    await tx.update(businessSubscriptions).set({cancelAtPeriodEnd:true,providerStatus,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
     await tx.insert(auditEvents).values({id:randomUUID(),businessId:context.businessId,actorUserId:context.userId,action:"subscription.cancel_scheduled",entityType:"business_subscription",entityId:subscription.id,metadata:{effectiveAt:subscription.currentPeriodEnd.toISOString()}});
   });
   return {cancelAtPeriodEnd:true,effectiveAt:subscription.currentPeriodEnd};
@@ -94,6 +101,9 @@ export async function reactivateSubscription(db:any,context:any) {
   const subscription=await ensureSubscription(db,context.businessId);
   if(subscription.status==="canceled") throw new SubscriptionConflictError("A canceled subscription must be reactivated by the billing team.");
   if(!subscription.cancelAtPeriodEnd) throw new SubscriptionConflictError("No scheduled cancellation is pending.");
+  if(subscription.provider === "razorpay" && subscription.providerSubscriptionId) {
+    throw new SubscriptionConflictError("The Razorpay mandate cancellation has already been scheduled and cannot be reversed. Start a new subscription after the current access period ends.");
+  }
   await db.transaction(async(tx:any)=>{
     await tx.update(businessSubscriptions).set({cancelAtPeriodEnd:false,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
     await tx.insert(auditEvents).values({id:randomUUID(),businessId:context.businessId,actorUserId:context.userId,action:"subscription.cancellation_reversed",entityType:"business_subscription",entityId:subscription.id,metadata:{}});

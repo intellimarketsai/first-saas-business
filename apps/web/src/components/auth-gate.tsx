@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 
-type GateState = "loading" | "ready" | "unverified" | "unconfigured";
+type GateState = "loading" | "ready" | "unverified" | "unconfigured" | "error";
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -32,7 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     };
     supabase.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
-      if (sessionError) { setError("Unable to validate your session. Please sign in again."); setState("loading"); return; }
+      if (sessionError) { setError("Unable to validate your session. Please sign in again."); setState("error"); return; }
       applySession(data.session);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => applySession(session));
@@ -55,6 +55,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (state === "unconfigured") {
     return <div className="config-notice"><strong>Authentication is not configured.</strong><p>Add the public Supabase URL and anon key to the web app environment.</p></div>;
   }
+  if (state === "error") return <main className="onboarding-page"><section className="onboarding-card"><h1>Session check failed</h1><p>{error}</p><Link href="/login">Sign in again</Link></section></main>;
   if (state === "unverified") {
     return <main className="onboarding-page"><section className="onboarding-card"><div className="eyebrow">EMAIL VERIFICATION</div><h1>Verify your email</h1><p className="form-intro">Your account exists, but business access stays locked until your email address is verified.</p><p>{email}</p>{error && <div className="inline-error" role="alert">{error}</div>}{notice && <div className="success-notice" role="status">{notice}</div>}<button className="primary-button" onClick={resendVerification} disabled={resending}>{resending ? "Sending…" : "Resend verification email"}</button><p className="auth-switch"><Link href="/login">Back to sign in</Link></p></section></main>;
   }

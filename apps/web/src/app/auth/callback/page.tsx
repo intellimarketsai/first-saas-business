@@ -16,11 +16,7 @@ export default function AuthCallbackPage() {
       if (providerError) { setError(providerError.replaceAll("+", " ")); return; }
       const supabase = getSupabaseClient();
       if (!supabase) { setError("Authentication is not configured."); return; }
-      const code = search.get("code");
-      if (code) {
-        const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-        if (exchangeError) { setError("This verification link is invalid or has expired. Request a new email and try again."); return; }
-      }
+      // The Supabase browser client validates and exchanges callback codes during initialization.
       const { data, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !data.session) { setError("The verification link could not establish a session. Please sign in after verifying your email."); return; }
       const next = params.get("next");

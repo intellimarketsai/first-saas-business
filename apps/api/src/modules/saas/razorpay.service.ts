@@ -101,7 +101,11 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
     }).where(and(eq(businessSubscriptions.id, subscription.id), isNull(businessSubscriptions.providerSubscriptionId)));
     throw error;
   }
-  if (!provider.id || typeof provider.id !== "string") throw new BillingConflictError("Razorpay did not return a subscription ID.");
+  if (!provider.id || typeof provider.id !== "string") {
+    await db.update(businessSubscriptions).set({ provider: null, providerPlanCode: null, providerStatus: null, updatedAt: new Date() })
+      .where(and(eq(businessSubscriptions.id, subscription.id), isNull(businessSubscriptions.providerSubscriptionId)));
+    throw new BillingConflictError("Razorpay did not return a subscription ID.");
+  }
   const now = new Date();
   await db.transaction(async (tx: any) => {
     await tx.update(businessSubscriptions).set({
@@ -210,15 +214,22 @@ export async function processRazorpayWebhook(db: any, input: {
             gracePeriodEndsAt: new Date(now.getTime() + 3 * 86400000),
             providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
           }).where(eq(businessSubscriptions.id, local.id));
+        } else if (event.event === "subscription.cancelled" && local.status === "trialing" && local.trialEndsAt && local.trialEndsAt > now) {
+          // A customer may cancel the future-start mandate during the free trial; preserve the already-promised trial access.
+          await tx.update(businessSubscriptions).set({
+            status: "trialing", providerStatus: "cancelled", cancelAtPeriodEnd: true, updatedAt: now
+          }).where(eq(businessSubscriptions.id, local.id));
         } else if (event.event === "subscription.cancelled" || event.event === "subscription.completed") {
           await tx.update(businessSubscriptions).set({
             status: "canceled", canceledAt: now, cancelAtPeriodEnd: false,
             providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
           }).where(eq(businessSubscriptions.id, local.id));
         } else {
-          await tx.update(businessSubscriptions).set({
-            providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
-          }).where(eq(businessSubscriptions.id, local.id));
+          if (local.providerStatus !== "cancelled" && local.status !== "canceled") {
+            await tx.update(businessSubscriptions).set({
+              providerStatus: subscriptionEntity.status ?? event.event, updatedAt: now
+            }).where(eq(businessSubscriptions.id, local.id));
+          }
         }
         await tx.insert(auditEvents).values({
           id: randomUUID(), businessId: local.businessId, actorUserId: null,

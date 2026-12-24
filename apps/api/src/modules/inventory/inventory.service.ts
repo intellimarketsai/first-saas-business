@@ -285,9 +285,9 @@ export async function updateProductCategory(db: any, context: RetailBusinessCont
       while (cursor) {
         if (cursor === categoryId) throw new CatalogueValidationError("Moving this category would create a category cycle.");
         if (visited.has(cursor)) throw new CatalogueValidationError("The category hierarchy already contains a cycle.");
-        visited.add(cursor); cursor = all.find((row: { id: string; parentCategoryId: string | null }) => row.id === cursor)?.parentCategoryId ?? null;
+        visited.add(cursor); cursor = all.find((row: { id: string; parentCategoryId: string | null; isActive: boolean }) => row.id === cursor)?.parentCategoryId ?? null;
       }
-      const parent = all.find((row: { id: string }) => row.id === parentId);
+      const parent = all.find((row: { id: string; isActive: boolean }) => row.id === parentId);
       if (!parent) throw new CatalogueValidationError("Parent category not found in this business.");
       if (input.isActive === true && !parent.isActive) throw new CatalogueValidationError("Activate the parent category before activating this subcategory.");
     }

@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { getSupabaseClient } from "@/lib/supabase";
 
 type BusinessContextValue = {
   businessId: string | null;
@@ -15,18 +16,49 @@ type BusinessContextValue = {
 const BusinessContext = createContext<BusinessContextValue | null>(null);
 const BUSINESS_KEY = "ai-bos-business-id";
 const STORE_KEY = "ai-bos-store-id";
+const USER_KEY = "ai-bos-user-id";
 
 export function BusinessContextProvider({ children }: { children: ReactNode }) {
   const [businessId, setBusinessId] = useState<string | null>(null);
   const [storeId, setStoreId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [permissions, setPermissions] = useState<string[]>([]);
+  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
-    setStoreId(window.localStorage.getItem(STORE_KEY));
-    setReady(true);
-  }, []);
+    let active = true;
+    const supabase = getSupabaseClient();
+    if (!supabase) { setReady(true); return; }
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      const currentUserId = data.user?.id ?? null;
+      const storedUserId = window.localStorage.getItem(USER_KEY);
+      if (currentUserId && currentUserId === storedUserId) {
+        setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
+        setStoreId(window.localStorage.getItem(STORE_KEY));
+      } else {
+        window.localStorage.removeItem(BUSINESS_KEY);
+        window.localStorage.removeItem(STORE_KEY);
+        if (currentUserId) window.localStorage.setItem(USER_KEY, currentUserId);
+        else window.localStorage.removeItem(USER_KEY);
+        setBusinessId(null); setStoreId(null);
+      }
+      setUserId(currentUserId);
+      setReady(true);
+    }).catch(() => { if (active) setReady(true); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextUserId = session?.user.id ?? null;
+      if (nextUserId !== userId) {
+        window.localStorage.removeItem(BUSINESS_KEY);
+        window.localStorage.removeItem(STORE_KEY);
+        if (nextUserId) window.localStorage.setItem(USER_KEY, nextUserId);
+        else window.localStorage.removeItem(USER_KEY);
+        setBusinessId(null); setStoreId(null); setPermissions([]);
+        setUserId(nextUserId);
+      }
+    });
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, [userId]);
 
   const setSelection = useCallback((nextBusinessId: string | null, nextStoreId: string | null) => {
     if (nextBusinessId !== businessId) setPermissions([]);
@@ -36,7 +68,8 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
     else window.localStorage.removeItem(BUSINESS_KEY);
     if (nextStoreId) window.localStorage.setItem(STORE_KEY, nextStoreId);
     else window.localStorage.removeItem(STORE_KEY);
-  }, [businessId]);
+    if (userId) window.localStorage.setItem(USER_KEY, userId);
+  }, [businessId, userId]);
 
   const clearSelection = useCallback(() => { setSelection(null, null); setPermissions([]); }, [setSelection]);
 

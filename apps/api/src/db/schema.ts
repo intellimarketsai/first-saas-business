@@ -947,7 +947,8 @@ export const subscriptionPayments = sqliteTable("subscription_payments", {
   index("subscription_payments_invoice_idx").on(table.businessId, table.invoiceId, table.createdAt)
 ]);
 
-\nexport const schema = {
+
+export const schema = {
   users, businesses, stores, roles, permissions, rolePermissions,
   memberships, membershipStoreAccess, auditEvents, productCategories,
   products, productBarcodes, inventoryMovements, inventoryBalances, inventoryReorderLevels, inventoryCounts, inventoryCountItems,

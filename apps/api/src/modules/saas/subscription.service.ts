@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { auditEvents, businessSubscriptions, businesses, memberships, products, saasPlans, stores, subscriptionInvoices, subscriptionPlanRequests } from "../../db/schema.js";\nimport { BusinessAccessDeniedError } from "../business/business.service.js";
+import { auditEvents, businessSubscriptions, businesses, memberships, products, saasPlans, stores, subscriptionInvoices, subscriptionPlanRequests } from "../../db/schema.js";
+import { BusinessAccessDeniedError } from "../business/business.service.js";
 
 export class SubscriptionValidationError extends Error {
   constructor(message: string) { super(message); this.name = "SubscriptionValidationError"; }

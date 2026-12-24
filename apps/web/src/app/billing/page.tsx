@@ -6,7 +6,8 @@ import { useBusinessContext } from "@/components/business-context";
 
 type Plan={id:string;code:string;name:string;description:string;billingMode:string;billingInterval:string;monthlyPriceMinor:number|null;annualPriceMinor:number|null;annualMonthsPaid:number|null;annualAccessMonths:number|null;currencyCode:string;trialDays:number;maxStores:number|null;maxUsers:number|null;maxProducts:number|null;featureFlags:string[]};
 type Overview={subscription:{status:string;trialEndsAt:string|null;currentPeriodEnd:string|null;cancelAtPeriodEnd:boolean;trialStartedAt:string|null};plan:Plan;usage:{stores:number;users:number;products:number};requests:Array<{id:string;status:string;message:string|null;createdAt:string;planName:string;planCode:string}>};
-const money=(minor:number|null,currency="INR")=>minor===null?"Contact sales":new Intl.NumberFormat("en-IN",{style:"currency",currency,maximumFractionDigits:0}).format(minor/100);\nconst planPrice=(plan:Plan)=>plan.billingInterval==="yearly"?`${money(plan.annualPriceMinor,plan.currencyCode)} / year`:`${money(plan.monthlyPriceMinor,plan.currencyCode)} / month`;
+const money=(minor:number|null,currency="INR")=>minor===null?"Contact sales":new Intl.NumberFormat("en-IN",{style:"currency",currency,maximumFractionDigits:0}).format(minor/100);
+const planPrice=(plan:Plan)=>plan.billingInterval==="yearly"?`${money(plan.annualPriceMinor,plan.currencyCode)} / year`:`${money(plan.monthlyPriceMinor,plan.currencyCode)} / month`;
 const date=(value:string|null|undefined)=>value?new Date(value).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"—";
 export default function BillingPage(){
  const {businessId}=useBusinessContext();

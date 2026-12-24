@@ -62,7 +62,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Runtime
   }
   const localSupabase = parsedSupabaseUrl.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(parsedSupabaseUrl.hostname);
-  if (parsedSupabaseUrl.protocol !== "https:" && !localSupabase) {
+  if (parsedSupabaseUrl.pathname !== "/" || (parsedSupabaseUrl.protocol !== "https:" && !(nodeEnv !== "production" && localSupabase))) {
     throw new Error("SUPABASE_URL must use HTTPS outside local development.");
   }
   if (parsedSupabaseUrl.username || parsedSupabaseUrl.password ||

@@ -53,3 +53,11 @@ test("rejects invalid ports and missing Supabase credentials", () => {
   assert.throws(() => loadRuntimeConfig({ ...base, PORT: "70000" }), /PORT/);
   assert.throws(() => loadRuntimeConfig({ ...base, SUPABASE_ANON_KEY: "" }), /SUPABASE_ANON_KEY/);
 });
+
+test("rejects local HTTP Supabase URLs in production", () => {
+  assert.throws(() => loadRuntimeConfig({
+    ...base, NODE_ENV: "production", SUPABASE_URL: "http://localhost:54321",
+    WEB_ORIGINS: "https://app.example.com", TURSO_DATABASE_URL: "libsql://db-name.turso.io",
+    TURSO_AUTH_TOKEN: "server-token"
+  }), /SUPABASE_URL/);
+});

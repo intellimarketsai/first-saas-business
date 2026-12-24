@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
+import { createRequestRateLimiter } from "./security.js";
 import { createDatabase } from "./db/client.js";
 import {
   BusinessAccessDeniedError,
@@ -120,7 +121,36 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     return databasePromise;
   };
   const app = Fastify({
-    logger: process.env.NODE_ENV !== "test"
+    logger: process.env.NODE_ENV !== "test",
+    bodyLimit: 1_048_576,
+    requestTimeout: 30_000
+  });
+  const rateLimiter = createRequestRateLimiter();
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.method === "OPTIONS") return;
+    const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
+    const isSensitive = route.startsWith("/auth") ||
+      (route === "/businesses" && request.method === "POST");
+    const bucket = isSensitive ? "sensitive" :
+      (request.method === "GET" || request.method === "HEAD" ? "read" : "write");
+    const limit = isSensitive ? 20 : bucket === "write" ? 120 : 300;
+    const decision = rateLimiter.consume(`${request.ip}:${bucket}`, limit);
+    reply.header("RateLimit-Limit", String(decision.limit));
+    reply.header("RateLimit-Remaining", String(decision.remaining));
+    reply.header("RateLimit-Reset", String(Math.ceil(decision.resetAt / 1000)));
+    if (!decision.allowed) {
+      reply.header("Retry-After", String(decision.retryAfterSeconds));
+      return reply.code(429).send({ error: "Too many requests. Please retry after the rate-limit window." });
+    }
+  });
+  app.setErrorHandler((error, request, reply) => {
+    request.log.error({ err: error }, "Unhandled API request error.");
+    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 500
+      ? error.statusCode : 500;
+    const message = status === 400 ? "The request is invalid." :
+      status === 413 ? "The request payload is too large." :
+      "The server could not complete the request.";
+    return reply.code(status).send({ error: message });
   });
   app.addHook("onClose", async () => {
     if (databasePromise) await (await databasePromise).close();

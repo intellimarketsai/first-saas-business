@@ -160,3 +160,39 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
     await close();
   }
 });
+
+
+test("API applies bounded per-process request limits and emits retry headers", async () => {
+  const app = buildApp();
+  try {
+    for (let index = 0; index < 300; index += 1) {
+      const response = await app.inject({ method: "GET", url: "/health" });
+      assert.equal(response.statusCode, 200);
+    }
+    const limited = await app.inject({ method: "GET", url: "/health" });
+    assert.equal(limited.statusCode, 429);
+    assert.equal(limited.headers["ratelimit-limit"], "300");
+    assert.equal(limited.headers["ratelimit-remaining"], "0");
+    assert.ok(Number(limited.headers["retry-after"]) >= 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("CORS only grants the configured local development origin", async () => {
+  const app = buildApp();
+  try {
+    const allowed = await app.inject({
+      method: "OPTIONS", url: "/health",
+      headers: { origin: "http://localhost:3000", "access-control-request-method": "GET" }
+    });
+    assert.equal(allowed.headers["access-control-allow-origin"], "http://localhost:3000");
+    const denied = await app.inject({
+      method: "OPTIONS", url: "/health",
+      headers: { origin: "https://untrusted.example", "access-control-request-method": "GET" }
+    });
+    assert.equal(denied.headers["access-control-allow-origin"], undefined);
+  } finally {
+    await app.close();
+  }
+});

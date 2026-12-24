@@ -153,10 +153,12 @@ export async function listBusinessesForUser(db: any, userId: string) {
     isActive: businesses.isActive, currencyCode: businesses.currencyCode,
     timeZone: businesses.timeZone, roleKey: roles.key
   }).from(memberships)
+    .innerJoin(users, eq(memberships.userId, users.id))
     .innerJoin(businesses, eq(memberships.businessId, businesses.id))
     .innerJoin(roles, eq(memberships.roleId, roles.id))
     .where(and(
       eq(memberships.userId, userId),
+      eq(users.isActive, true),
       eq(memberships.status, "active"),
       eq(businesses.isActive, true)
     )).orderBy(asc(businesses.name));

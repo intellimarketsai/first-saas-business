@@ -6,6 +6,7 @@ import {
   assertPermission, BusinessAccessDeniedError, createBusinessWorkspace,
   listAccessibleStores, listBusinessesForUser, resolveBusinessContext, syncSupabaseIdentity
 } from "../dist/modules/business/business.service.js";
+import { eq } from "drizzle-orm";
 import { users } from "../dist/db/schema.js";
 
 test("business provisioning is atomic and context is scoped to verified Supabase identity", async () => {
@@ -55,6 +56,10 @@ test("business provisioning is atomic and context is scoped to verified Supabase
       ownerUserId: strangerId, businessName: "Should Not Exist",
       storeName: "No Store", storeCode: "NONE"
     }), /active, email-verified account is required/);
+    await db.update(users).set({ isActive: false }).where(eq(users.id, ownerId));
+    assert.equal((await listBusinessesForUser(db, ownerId)).length, 0,
+      "inactive users must not receive business metadata");
+
   } finally {
     await close();
   }

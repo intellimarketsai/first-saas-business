@@ -88,7 +88,7 @@
 - HTTP integration coverage currently proves authentication, tenant/store boundaries and role denial for representative routes; full workflow coverage across every module remains open.
 
 ## Product & catalogue management
-- Product master supports normalized unique SKU, name/description, base unit, selling/cost prices in paise, tax rate in basis points, category assignment and up to 20 unique barcodes per product.
+- Product master supports normalized unique SKU, name/description, brand, optional 4/6/8-digit HSN code, base unit, selling/cost prices in paise, optional MRP (must not be below selling price), tax rate in basis points, category assignment and up to 20 unique barcodes per product.
 - Category hierarchy supports create, rename, reparent, cycle prevention and soft deactivation; categories with active products or active children cannot be deactivated.
 - Product activation/deactivation preserves historic records; product listing supports search, category filtering and inactive visibility.
 - CSV import supports batches up to 200 rows with per-row success/error results; CSV export is available from the catalogue screen.

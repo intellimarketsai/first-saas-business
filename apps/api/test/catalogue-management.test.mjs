@@ -15,8 +15,10 @@ test("catalogue supports multiple barcodes, category lifecycle, inactive product
     const parent = await createProductCategory(db, context, { name: "Grocery" });
     const child = await createProductCategory(db, context, { name: "Rice", parentCategoryId: parent.id });
     await assert.rejects(updateProductCategory(db, context, parent.id, { parentCategoryId: child.id }), /cycle/);
-    const product = await createProduct(db, context, { sku: `RICE-${suffix.slice(0,8)}`, name: "Basmati Rice 1 kg", baseUnit: "each", sellingPriceMinor: 8500, costPriceMinor: 7000, taxRateBps: 500, categoryId: child.id, barcodes: [`890${suffix.slice(0,10)}`, `891${suffix.slice(0,10)}`] });
+    const product = await createProduct(db, context, { sku: `RICE-${suffix.slice(0,8)}`, name: "Basmati Rice 1 kg", baseUnit: "each", sellingPriceMinor: 8500, costPriceMinor: 7000, taxRateBps: 500, categoryId: child.id, brand: "India Gate", hsnCode: "10063020", mrpMinor: 9000, barcodes: [`890${suffix.slice(0,10)}`, `891${suffix.slice(0,10)}`] });
     assert.equal(product.barcodes.length, 2);
+    assert.equal(product.brand, "India Gate"); assert.equal(product.hsnCode, "10063020"); assert.equal(product.mrpMinor, 9000);
+    await assert.rejects(createProduct(db, context, { sku: `MRP-${suffix.slice(0,8)}`, name: "Invalid MRP", baseUnit: "each", sellingPriceMinor: 5000, mrpMinor: 4000 }));
     assert.equal((await listProducts(db, context))[0].barcodes.length, 2);
     await assert.rejects(createProduct(db, context, { sku: `OTHER-${suffix.slice(0,8)}`, name: "Barcode Collision", baseUnit: "each", sellingPriceMinor: 10, barcodes: [product.barcodes[1]] }), InventoryConflictError);
     await assert.rejects(createProductCategory(db, context, { name: "grocery" }), InventoryConflictError);

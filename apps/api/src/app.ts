@@ -273,7 +273,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     Body: {
       sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
       costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-      description?: string | null; barcode?: string | null; barcodes?: string[];
+      description?: string | null; brand?: string | null; hsnCode?: string | null; mrpMinor?: number | null; barcode?: string | null; barcodes?: string[];
     };
   }>("/products", {
     schema: {
@@ -288,7 +288,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           costPriceMinor: { type: "integer", minimum: 0 },
           taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
           categoryId: { type: ["string", "null"] },
-          description: { type: ["string", "null"], maxLength: 2000 },
+          description: { type: ["string", "null"], maxLength: 1000 }, brand: { type: ["string", "null"], maxLength: 120 }, hsnCode: { type: ["string", "null"], maxLength: 8 }, mrpMinor: { type: ["integer", "null"], minimum: 0 },
           barcode: { type: ["string", "null"], maxLength: 64 }, barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
         }
       }
@@ -434,7 +434,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
                 costPriceMinor: { type: "integer", minimum: 0 },
                 taxRateBps: { type: "integer", minimum: 0, maximum: 10000 },
                 categoryId: { type: ["string", "null"] },
-                description: { type: ["string", "null"], maxLength: 1000 },
+                description: { type: ["string", "null"], maxLength: 1000 }, brand: { type: ["string", "null"], maxLength: 120 }, hsnCode: { type: ["string", "null"], maxLength: 8 }, mrpMinor: { type: ["integer", "null"], minimum: 0 },
                 barcodes: { type: "array", maxItems: 20, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
               }
             }
@@ -1136,7 +1136,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     Body: {
       sku: string; name: string; baseUnit: string; sellingPriceMinor: number;
       costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null;
-      description?: string | null; barcode?: string | null; barcodes?: string[]; isActive?: boolean;
+      description?: string | null; brand?: string | null; hsnCode?: string | null; mrpMinor?: number | null; barcode?: string | null; barcodes?: string[]; isActive?: boolean;
     };
   }>("/products/:productId", {
     schema: {

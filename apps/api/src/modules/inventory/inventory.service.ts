@@ -29,7 +29,7 @@ const MOVEMENT_TYPES = new Set([
   "adjustment", "damage", "transfer_in", "transfer_out"
 ]);
 
-export type ProductInput = { sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null; description?: string | null; barcode?: string | null; barcodes?: string[] };
+export type ProductInput = { sku: string; name: string; baseUnit: string; sellingPriceMinor: number; costPriceMinor?: number; taxRateBps?: number; categoryId?: string | null; description?: string | null; brand?: string | null; hsnCode?: string | null; mrpMinor?: number | null; barcode?: string | null; barcodes?: string[] };
 function normalizeProductBarcodes(input: ProductInput) {
   const values = input.barcodes ?? (input.barcode ? [input.barcode] : []);
   const result = [...new Set(values.map(value => value.trim()).filter(Boolean))];
@@ -38,14 +38,17 @@ function normalizeProductBarcodes(input: ProductInput) {
 }
 function validateProductInput(input: ProductInput) {
   const sku = input.sku.trim().toUpperCase(), name = input.name.trim(), baseUnit = input.baseUnit.trim().toLowerCase();
-  const costPriceMinor = input.costPriceMinor ?? 0, taxRateBps = input.taxRateBps ?? 0, barcodes = normalizeProductBarcodes(input);
+  const costPriceMinor = input.costPriceMinor ?? 0, taxRateBps = input.taxRateBps ?? 0, barcodes = normalizeProductBarcodes(input), brand = input.brand?.trim() || null, hsnCode = input.hsnCode?.trim() || null, mrpMinor = input.mrpMinor ?? null;
   if (!sku || sku.length > 80) throw new CatalogueValidationError("SKU must be between 1 and 80 characters.");
   if (!name || name.length > 180) throw new CatalogueValidationError("Product name must be between 1 and 180 characters.");
   if (!BASE_UNITS.has(baseUnit)) throw new CatalogueValidationError("Unsupported base unit.");
   for (const [field, value] of [["selling price", input.sellingPriceMinor], ["cost price", costPriceMinor]] as const) if (!Number.isSafeInteger(value) || value < 0) throw new CatalogueValidationError(`The ${field} must be a non-negative integer in paise.`);
   if (!Number.isInteger(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) throw new CatalogueValidationError("Tax rate must be between 0 and 10000 basis points.");
   if (input.description && input.description.length > 1000) throw new CatalogueValidationError("Product description is too long.");
-  return { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes };
+  if (brand && brand.length > 120) throw new CatalogueValidationError("Brand must be 120 characters or fewer.");
+  if (hsnCode && !/^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(hsnCode)) throw new CatalogueValidationError("HSN code must contain 4, 6 or 8 digits.");
+  if (mrpMinor !== null && (!Number.isSafeInteger(mrpMinor) || mrpMinor < input.sellingPriceMinor)) throw new CatalogueValidationError("MRP cannot be below the selling price.");
+  return { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes, brand, hsnCode, mrpMinor };
 }
 async function assertCatalogueReferences(tx: any, businessId: string, categoryId: string | null | undefined, sku: string, barcodes: string[], excludeProductId?: string) {
   const [skuOwner] = await tx.select({ id: products.id }).from(products).where(and(eq(products.businessId, businessId), sql`lower(${products.sku}) = ${sku.toLowerCase()}`)).limit(1);
@@ -62,11 +65,11 @@ async function assertCatalogueReferences(tx: any, businessId: string, categoryId
 
 export async function createProduct(db: any, context: RetailBusinessContext, input: ProductInput) {
   assertPermission(context, "products.write");
-  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes } = validateProductInput(input);
+  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes, brand, hsnCode, mrpMinor } = validateProductInput(input);
   return db.transaction(async (tx: any) => {
     await assertCatalogueReferences(tx, context.businessId, input.categoryId, sku, barcodes);
     const productId = randomUUID();
-    const [product] = await tx.insert(products).values({ id: productId, businessId: context.businessId, categoryId: input.categoryId ?? null, sku, name, description: input.description?.trim() || null, baseUnit, quantityScale: 1000000, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps }).returning();
+    const [product] = await tx.insert(products).values({ id: productId, businessId: context.businessId, categoryId: input.categoryId ?? null, sku, name, description: input.description?.trim() || null, baseUnit, quantityScale: 1000000, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps, brand, hsnCode, mrpMinor }).returning();
     if (barcodes.length) await tx.insert(productBarcodes).values(barcodes.map(barcode => ({ id: randomUUID(), businessId: context.businessId, productId, barcode })));
     await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: "product.created", entityType: "product", entityId: productId, metadata: { sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, taxRateBps, barcodeCount: barcodes.length } });
     return { ...product, barcode: barcodes[0] ?? null, barcodes };
@@ -198,7 +201,7 @@ export async function listProducts(db: any, context: RetailBusinessContext, sear
 
 export async function updateProduct(db: any, context: RetailBusinessContext, productId: string, input: ProductInput & { isActive?: boolean }) {
   assertPermission(context, "products.write");
-  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes } = validateProductInput(input);
+  const { sku, name, baseUnit, costPriceMinor, taxRateBps, barcodes, brand, hsnCode, mrpMinor } = validateProductInput(input);
   return db.transaction(async (tx: any) => {
     const [existing] = await tx.select().from(products).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).limit(1);
     if (!existing) throw new CatalogueValidationError("Product not found in this business.");
@@ -207,7 +210,7 @@ export async function updateProduct(db: any, context: RetailBusinessContext, pro
       await tx.delete(productBarcodes).where(and(eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, productId)));
       if (barcodes.length) await tx.insert(productBarcodes).values(barcodes.map(barcode => ({ id: randomUUID(), businessId: context.businessId, productId, barcode })));
     }
-    const [updated] = await tx.update(products).set({ sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps, categoryId: input.categoryId ?? null, description: input.description?.trim() || null, isActive: input.isActive ?? existing.isActive, updatedAt: new Date() }).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).returning();
+    const [updated] = await tx.update(products).set({ sku, name, baseUnit, sellingPriceMinor: input.sellingPriceMinor, costPriceMinor, taxRateBps, categoryId: input.categoryId ?? null, description: input.description?.trim() || null, brand, hsnCode, mrpMinor, isActive: input.isActive ?? existing.isActive, updatedAt: new Date() }).where(and(eq(products.id, productId), eq(products.businessId, context.businessId))).returning();
     await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId, action: input.isActive === false && existing.isActive ? "product.deactivated" : input.isActive === true && !existing.isActive ? "product.activated" : "product.updated", entityType: "product", entityId: productId, metadata: { sku, name, sellingPriceMinor: input.sellingPriceMinor, isActive: updated.isActive, barcodeCount: barcodes.length } });
     return { ...updated, barcode: barcodes[0] ?? null, barcodes };
   });

@@ -890,6 +890,7 @@ export const businessSubscriptions = sqliteTable("business_subscriptions", {
   providerSubscriptionId: text("provider_subscription_id"),
   providerPlanId: text("provider_plan_id"),
   providerPlanCode: text("provider_plan_code"),
+  providerStatus: text("provider_status"),
   gracePeriodEndsAt: integer("grace_period_ends_at", { mode: "timestamp_ms" }),
   currentPeriodStart: integer("current_period_start", { mode: "timestamp_ms" }),
   currentPeriodEnd: integer("current_period_end", { mode: "timestamp_ms" }),

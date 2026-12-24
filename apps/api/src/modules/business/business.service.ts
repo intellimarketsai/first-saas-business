@@ -19,22 +19,45 @@ export async function syncSupabaseIdentity(db: any, identity: VerifiedIdentity) 
   if (!identity.emailVerifiedAt) {
     throw new BusinessProvisioningError("An email-verified Supabase account is required.");
   }
-  const [profile] = await db.insert(users).values({
-    id: identity.id,
-    email: identity.email,
-    displayName: identity.displayName,
-    emailVerifiedAt: identity.emailVerifiedAt,
-    isActive: true
-  }).onConflictDoUpdate({
-    target: users.id,
-    set: {
+  return db.transaction(async (tx: any) => {
+    const [profile] = await tx.insert(users).values({
+      id: identity.id,
       email: identity.email,
       displayName: identity.displayName,
       emailVerifiedAt: identity.emailVerifiedAt,
-      updatedAt: new Date()
+      isActive: true
+    }).onConflictDoUpdate({
+      target: users.id,
+      set: {
+        email: identity.email,
+        displayName: identity.displayName,
+        emailVerifiedAt: identity.emailVerifiedAt,
+        updatedAt: new Date()
+      }
+    }).returning();
+    const pendingMemberships = await tx.select({
+      id: memberships.id, businessId: memberships.businessId
+    }).from(memberships).where(and(
+      eq(memberships.userId, identity.id), eq(memberships.status, "invited")
+    ));
+    if (pendingMemberships.length) {
+      const now = new Date();
+      for (const pending of pendingMemberships) {
+        await tx.update(memberships).set({
+          status: "active", joinedAt: now, updatedAt: now
+        }).where(and(
+          eq(memberships.id, pending.id), eq(memberships.userId, identity.id),
+          eq(memberships.status, "invited")
+        ));
+        await tx.insert(auditEvents).values({
+          id: randomUUID(), businessId: pending.businessId, actorUserId: identity.id,
+          action: "team.invitation_accepted", entityType: "membership", entityId: pending.id,
+          metadata: { email: identity.email }
+        });
+      }
     }
-  }).returning();
-  return profile;
+    return profile;
+  });
 }
 
 function makeSlug(name: string, id: string) {

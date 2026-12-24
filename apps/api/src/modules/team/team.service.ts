@@ -122,3 +122,74 @@ export async function removeTeamMember(db: any, context: RetailBusinessContext, 
     return { removed: true, replayed: false };
   });
 }
+
+export async function inviteTeamMember(db: any, context: RetailBusinessContext, input: {
+  email: string; roleKey: string; storeAccessMode: "all_stores" | "selected_stores";
+  storeIds?: string[];
+}, inviteUser: (email: string) => Promise<{ id: string; email: string }>) {
+  assertPermission(context, "members.manage");
+  const email = input.email.trim().toLowerCase();
+  const roleKey = input.roleKey.trim();
+  const storeIds = [...new Set(input.storeIds ?? [])];
+  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new TeamValidationError("A valid employee email address is required.");
+  }
+  if (!ASSIGNABLE_ROLES.has(roleKey)) throw new TeamValidationError("This role cannot be assigned through team management.");
+  if (input.storeAccessMode !== "all_stores" && input.storeAccessMode !== "selected_stores") {
+    throw new TeamValidationError("Invalid store access mode.");
+  }
+  if (input.storeAccessMode === "selected_stores" && storeIds.length === 0) {
+    throw new TeamValidationError("Select at least one store for restricted access.");
+  }
+  if (storeIds.length > 50) throw new TeamValidationError("Too many stores were selected.");
+
+  const [role] = await db.select().from(roles).where(eq(roles.key, roleKey)).limit(1);
+  if (!role) throw new TeamValidationError("Selected role was not found.");
+  if (input.storeAccessMode === "selected_stores") {
+    const matchingStores = await db.select({ id: stores.id }).from(stores).where(and(
+      eq(stores.businessId, context.businessId), inArray(stores.id, storeIds)
+    ));
+    if (matchingStores.length !== storeIds.length) throw new TeamValidationError("One or more selected stores do not belong to this business.");
+  }
+
+  const [existingUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  if (existingUser) {
+    if (!existingUser.emailVerifiedAt || !existingUser.isActive) {
+      throw new TeamConflictError("An account with this email already exists but is not verified. Ask the employee to verify it, then add them from the team screen.");
+    }
+    return addTeamMember(db, context, input);
+  }
+
+  const invitedUser = await inviteUser(email);
+  return db.transaction(async (tx: any) => {
+    const [role] = await tx.select().from(roles).where(eq(roles.key, roleKey)).limit(1);
+    if (!role) throw new TeamValidationError("Selected role was not found.");
+    if (input.storeAccessMode === "selected_stores") {
+      const matchingStores = await tx.select({ id: stores.id }).from(stores).where(and(
+        eq(stores.businessId, context.businessId), inArray(stores.id, storeIds)
+      ));
+      if (matchingStores.length !== storeIds.length) throw new TeamValidationError("One or more selected stores do not belong to this business.");
+    }
+    const [user] = await tx.insert(users).values({
+      id: invitedUser.id, email, displayName: email, emailVerifiedAt: null, isActive: true
+    }).returning();
+    const membershipId = randomUUID();
+    const now = new Date();
+    const [membership] = await tx.insert(memberships).values({
+      id: membershipId, businessId: context.businessId, userId: user.id,
+      roleId: role.id, status: "invited", storeAccessMode: input.storeAccessMode,
+      invitedByUserId: context.userId, joinedAt: null, createdAt: now, updatedAt: now
+    }).returning();
+    if (input.storeAccessMode === "selected_stores") {
+      await tx.insert(membershipStoreAccess).values(storeIds.map((storeId) => ({
+        businessId: context.businessId, membershipId, storeId
+      })));
+    }
+    await tx.insert(auditEvents).values({
+      id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+      action: "team.member_invited", entityType: "membership", entityId: membershipId,
+      metadata: { invitedEmail: email, roleKey, storeAccessMode: input.storeAccessMode, storeIds }
+    });
+    return { membership, user: { id: user.id, email: user.email, displayName: user.displayName }, roleKey, invitationSent: true };
+  });
+}

@@ -1,15 +1,15 @@
 # SaaS onboarding and access model
 
-This document describes the intended browser-first customer journey. It is a product and engineering contract, not a claim that signup, authentication, billing or provisioning are already implemented.
+This document describes the implemented browser-first account journey and the remaining production configuration requirements. Supabase Auth owns credentials, verification, password recovery and sessions; Turso owns business workspaces and memberships.
 
 ## Customer journey
 
-1. **Create account** — a person signs up and verifies their email.
-2. **Create business** — the person enters the legal/display name and basic business details.
-3. **Create owner membership** — business creation and the initial owner membership succeed or fail together.
-4. **Set up stores** — the owner creates the first store and can add branches later.
+1. **Create account** — a person signs up with a display name and password, receives a Supabase verification email, and completes the PKCE/hash callback. A resend-verification path is available.
+2. **Sign in / recover access** — password sign-in, forgot-password email and password-reset completion run through Supabase. Verified sessions are required for protected API access.
+3. **Create business** — a verified account with no existing membership enters onboarding and creates the business and first store.
+4. **Create owner membership** — business, first store, owner membership and audit event succeed or fail in one database transaction.
 5. **Configure operations** — add products, tax settings, counters and supported hardware.
-6. **Invite team** — invite employees and assign role plus permitted store scope.
+6. **Invite team** — an owner/admin can send a Supabase invitation email, assign a role and store scope; the pending membership activates only after the invitee verifies and signs in. Existing verified accounts can be added directly.
 7. **Choose/activate subscription** — subscription status is verified and stored server-side against the business.
 8. **Use the workspace** — the user signs in from a browser and selects only a business they are an active member of.
 
@@ -56,9 +56,9 @@ These are starting role templates. The permission model should be explicit and e
 
 The initial product is browser-first. Standard USB/HID barcode scanners that behave as keyboards may work without a special integration. Printing through the operating system's print dialog is a basic fallback. Receipt-printer commands, cash-drawer kicks, device status and robust offline operation may require a local bridge or desktop application. Support must be established through a tested device matrix, not assumed.
 
-## Acceptance criteria before calling onboarding production-ready
+## Implemented account flows\n\n- Signup with display name, password confirmation and minimum 12-character client-side policy.\n- Supabase email verification and callback handling.\n- Resend verification email.\n- Password sign-in, forgot-password and recovery-password update.\n- Authenticated route gate and protected API access; unverified sessions are blocked.\n- Post-auth routing to an existing workspace or first-time onboarding.\n- Business creation provisions the first store and owner membership atomically.\n- Browser workspace selection is namespaced to the authenticated user to prevent stale cross-account context.\n- Server-side team invitation email via Supabase Admin API; pending membership is activated on verified sign-in.\n\n## Acceptance criteria before calling onboarding production-ready
 
-- Email/account verification and secure session lifecycle work.
+- Configure Supabase Auth site URL, allowed redirect URLs (`/auth/callback` and `/reset-password`), SMTP/email templates, password policy and rate limits for the deployed domains.\n- Store `SUPABASE_SERVICE_ROLE_KEY` only in the API secret store to enable team invitation email; never expose it to the browser.\n- Email/account verification and secure session lifecycle work.
 - Business creation and owner membership are atomic.
 - A user can belong to multiple businesses without cross-tenant access.
 - Store access is checked server-side.

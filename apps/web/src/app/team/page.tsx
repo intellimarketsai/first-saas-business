@@ -39,11 +39,11 @@ export default function TeamPage() {
   async function addMember(event: FormEvent) {
     event.preventDefault(); setLoading(true); setError(""); setMessage("");
     try {
-      await apiRequest("/team/members", {
+      const result = await apiRequest<{ invitationSent?: boolean }>("/team/invitations", {
         method: "POST", businessId,
         body: { email, roleKey, storeAccessMode, storeIds: storeAccessMode === "selected_stores" ? selectedStoreIds : [] }
       });
-      setEmail(""); setMessage("Team member added."); await refresh();
+      setEmail(""); setMessage(result.invitationSent ? "Invitation email sent. Access activates after the employee verifies their account and signs in." : "Existing verified user added to the business."); await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to add team member."); }
     finally { setLoading(false); }
   }
@@ -61,18 +61,18 @@ export default function TeamPage() {
     setSelectedStoreIds((current) => checked ? [...new Set([...current, id])] : current.filter((value) => value !== id));
   }
 
-  return <DashboardShell title="Team & access" description="Assign verified users to roles and restrict them to selected stores.">
+  return <DashboardShell title="Team & access" description="Invite employees, assign roles and restrict them to selected stores.">
     {!canManage ? <div className="panel"><p className="helper-text">Your role does not have team membership management access.</p></div> : <>
     {error && <div className="inline-error">{error}</div>}{message && <div className="success-notice">{message}</div>}
     <div className="module-layout">
-      <section className="panel form-panel"><div className="eyebrow">ADD TEAM MEMBER</div><h2>Grant business access</h2>
-        <div className="setup-note">The employee must create an account, verify their email and sign in once before you can add them here. This flow does not send invitation emails.</div>
+      <section className="panel form-panel"><div className="eyebrow">INVITE TEAM MEMBER</div><h2>Send an access invitation</h2>
+        <div className="setup-note">New employees receive a Supabase invitation email. Their membership becomes active only after they verify the account and sign in. Existing verified users can be added directly.</div>
         <form onSubmit={addMember}>
           <label className="field"><span>Employee email</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <label className="field"><span>Role</span><select value={roleKey} onChange={(e) => setRoleKey(e.target.value)}><option value="manager">Manager</option><option value="cashier">Cashier</option><option value="inventory">Inventory staff</option><option value="admin">Administrator</option></select></label>
           <label className="field"><span>Store access</span><select value={storeAccessMode} onChange={(e) => setStoreAccessMode(e.target.value)}><option value="selected_stores">Selected stores only</option><option value="all_stores">All stores</option></select></label>
           {storeAccessMode === "selected_stores" && <div className="store-access-list"><span className="field-label">Allowed stores</span>{stores.map((store) => <label className="check-field" key={store.id}><input type="checkbox" checked={selectedStoreIds.includes(store.id)} onChange={(e) => toggleStore(store.id, e.target.checked)} />{store.name} <small>{store.code}</small></label>)}</div>}
-          <button className="primary-button" disabled={loading || !email.trim() || (storeAccessMode === "selected_stores" && selectedStoreIds.length === 0)}>{loading ? "Saving…" : "Add team member"}</button>
+          <button className="primary-button" disabled={loading || !email.trim() || (storeAccessMode === "selected_stores" && selectedStoreIds.length === 0)}>{loading ? "Sending invitation…" : "Invite team member"}</button>
         </form>
       </section>
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">BUSINESS MEMBERSHIPS</div><h2>Team members</h2></div><span className="count-chip">{members.filter((member) => member.status === "active").length} active</span></div>

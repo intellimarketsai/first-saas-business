@@ -16,9 +16,10 @@ export default function ResetPasswordPage() {
     const supabase = getSupabaseClient();
     if (!supabase) { setError("Authentication is not configured."); return; }
     let active = true;
-    supabase.auth.getSession().then(({ data }) => { if (active) setReady(Boolean(data.session)); });
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (active && (event === "PASSWORD_RECOVERY" || session)) setReady(true);
+    const isRecoveryRedirect = window.location.hash.includes("type=recovery") || new URLSearchParams(window.location.search).get("type") === "recovery";
+    if (isRecoveryRedirect) setReady(true);
+    const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+      if (active && event === "PASSWORD_RECOVERY") setReady(true);
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);

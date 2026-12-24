@@ -27,11 +27,14 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    let currentUserId: string | null = null;
     const supabase = getSupabaseClient();
     if (!supabase) { setReady(true); return; }
-    supabase.auth.getUser().then(({ data }) => {
+
+    async function initialize() {
+      const { data } = await supabase.auth.getUser();
       if (!active) return;
-      const currentUserId = data.user?.id ?? null;
+      currentUserId = data.user?.id ?? null;
       const storedUserId = window.localStorage.getItem(USER_KEY);
       if (currentUserId && currentUserId === storedUserId) {
         setBusinessId(window.localStorage.getItem(BUSINESS_KEY));
@@ -45,20 +48,25 @@ export function BusinessContextProvider({ children }: { children: ReactNode }) {
       }
       setUserId(currentUserId);
       setReady(true);
-    }).catch(() => { if (active) setReady(true); });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const nextUserId = session?.user.id ?? null;
-      if (nextUserId !== userId) {
-        window.localStorage.removeItem(BUSINESS_KEY);
-        window.localStorage.removeItem(STORE_KEY);
-        if (nextUserId) window.localStorage.setItem(USER_KEY, nextUserId);
-        else window.localStorage.removeItem(USER_KEY);
-        setBusinessId(null); setStoreId(null); setPermissions([]);
-        setUserId(nextUserId);
-      }
-    });
-    return () => { active = false; listener.subscription.unsubscribe(); };
-  }, [userId]);
+      const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+        const nextUserId = session?.user.id ?? null;
+        if (nextUserId !== currentUserId) {
+          currentUserId = nextUserId;
+          window.localStorage.removeItem(BUSINESS_KEY);
+          window.localStorage.removeItem(STORE_KEY);
+          if (nextUserId) window.localStorage.setItem(USER_KEY, nextUserId);
+          else window.localStorage.removeItem(USER_KEY);
+          setBusinessId(null); setStoreId(null); setPermissions([]);
+          setUserId(nextUserId);
+        }
+      });
+      if (!active) listener.subscription.unsubscribe();
+      else cleanupListener = () => listener.subscription.unsubscribe();
+    }
+    let cleanupListener = () => {};
+    void initialize().catch(() => { if (active) setReady(true); });
+    return () => { active = false; cleanupListener(); };
+  }, []);
 
   const setSelection = useCallback((nextBusinessId: string | null, nextStoreId: string | null) => {
     if (nextBusinessId !== businessId) setPermissions([]);

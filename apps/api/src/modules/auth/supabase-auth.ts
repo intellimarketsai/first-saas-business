@@ -44,3 +44,22 @@ export function readBearerToken(header?: string): string | null {
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match?.[1] ?? null;
 }
+
+export function createSupabaseAdmin() {
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required to send team invitations.");
+  }
+  const admin = createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
+  return {
+    async inviteUserByEmail(email: string, redirectTo: string) {
+      const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
+      if (error) throw new Error("Supabase could not send the team invitation.", { cause: error });
+      if (!data.user?.id) throw new Error("Supabase did not return the invited user.");
+      return { id: data.user.id, email: data.user.email ?? email };
+    }
+  };
+}

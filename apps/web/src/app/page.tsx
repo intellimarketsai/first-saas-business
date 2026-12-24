@@ -9,7 +9,7 @@ export default function HomePage() {
   useEffect(() => {
     const supabase = getSupabaseClient();
     if (!supabase) { router.replace("/login"); return; }
-    supabase.auth.getSession().then(({ data }) => router.replace(data.session ? "/dashboard" : "/login"));
+    supabase.auth.getSession().then(({ data }) => router.replace(data.session ? "/continue" : "/login"));
   }, [router]);
   return <div className="loading-screen">Opening Business OS…</div>;
 }

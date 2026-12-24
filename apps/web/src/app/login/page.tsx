@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export default function LoginPage() {
   const router = useRouter();
-  const search = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -27,8 +26,7 @@ export default function LoginPage() {
         : "Unable to sign in with those credentials. Check your email and password.");
       return;
     }
-    const next = search.get("next");
-    router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/continue");
+    router.replace("/continue");
   }
 
   return (

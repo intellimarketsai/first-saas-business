@@ -10,7 +10,7 @@ import {
   resolveBusinessContext,
   syncSupabaseIdentity
 } from "./modules/business/business.service.js";
-import { createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
+import { createSupabaseAdmin, createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
 import {
   CatalogueValidationError, createProductCategory, findProductByBarcode,
   getInventoryBalances, InsufficientStockError, InventoryConflictError,
@@ -33,7 +33,7 @@ import {
 import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpenses } from "./modules/finance/expense.service.js";
 import { createCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
-import { addTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
+import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
   SupplierPayableConflictError, SupplierPayableValidationError
@@ -133,7 +133,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   app.addHook("onRequest", async (request, reply) => {
     if (request.method === "OPTIONS") return;
     const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
-    const isSensitive = route.startsWith("/auth") ||
+    const isSensitive = route.startsWith("/auth") || route === "/team/invitations" ||
       (route === "/businesses" && request.method === "POST");
     const bucket = isSensitive ? "sensitive" :
       (request.method === "GET" || request.method === "HEAD" ? "read" : "write");
@@ -1120,6 +1120,47 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       return reply.code(201).send(result);
     } catch (error) {
       return sendDomainError(reply, error);
+    }
+  });
+
+  app.post<{
+    Body: {
+      email: string; roleKey: string;
+      storeAccessMode: "all_stores" | "selected_stores"; storeIds?: string[];
+    };
+  }>("/team/invitations", {
+    schema: {
+      body: {
+        type: "object", additionalProperties: false,
+        required: ["email", "roleKey", "storeAccessMode"],
+        properties: {
+          email: { type: "string", minLength: 3, maxLength: 254 },
+          roleKey: { type: "string", enum: ["admin", "manager", "cashier", "inventory"] },
+          storeAccessMode: { type: "string", enum: ["all_stores", "selected_stores"] },
+          storeIds: { type: "array", maxItems: 50, uniqueItems: true, items: { type: "string", minLength: 1 } }
+        }
+      }
+    }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      const originHeader = request.headers.origin;
+      const inviteOrigin = typeof originHeader === "string" && allowedOrigins.includes(originHeader)
+        ? originHeader : allowedOrigins[0];
+      const redirectTo = new URL("/auth/callback?next=/continue", inviteOrigin).toString();
+      const admin = createSupabaseAdmin();
+      const result = await inviteTeamMember(database.db, context, request.body,
+        (email) => admin.inviteUserByEmail(email, redirectTo));
+      return reply.code(201).send(result);
+    } catch (error) {
+      if (error instanceof TeamValidationError || error instanceof TeamConflictError || error instanceof BusinessAccessDeniedError) {
+        return sendDomainError(reply, error);
+      }
+      request.log.error({ err: error }, "Unable to create team invitation.");
+      return reply.code(503).send({ error: "Team invitations are not configured or could not be sent. Check the server-side Supabase invitation settings." });
     }
   });
 

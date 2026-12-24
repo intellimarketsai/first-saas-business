@@ -228,7 +228,7 @@ test("physical stocktake snapshots, records variances and posts immutable adjust
     const started = await startInventoryCount(db, context, "Monthly cycle count");
     assert.equal(started.count.status, "draft");
     assert.equal(started.items.length, 1);
-    assert.equal(started.items[0].quantity, 5_000_000);
+    assert.equal(started.items[0].expectedQuantityMicros, 5_000_000);
     await assert.rejects(completeInventoryCount(db, context, started.count.id));
     await recordInventoryCountItem(db, context, started.count.id, product.id, 7_000_000);
     const completed = await completeInventoryCount(db, context, started.count.id);

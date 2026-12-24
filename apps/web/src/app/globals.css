@@ -411,3 +411,35 @@ footer { padding: 28px 0 8px; color: #94a098; font-size: 10px; }
 
 .setup-checklist{display:grid;gap:0;margin-top:14px}.setup-check-row{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}.setup-check{width:34px;height:34px;display:grid;place-items:center;flex:0 0 34px;border:1px solid var(--line);border-radius:50%;font-size:12px;color:var(--muted)}.setup-check.complete{background:#eaf7ee;border-color:#86b89a;color:#245b36}.setup-check-copy{display:grid;gap:4px;flex:1;min-width:150px}.setup-check-copy small{color:var(--muted);font-size:12px}.setup-check-row .text-link{white-space:nowrap;color:var(--accent);font-size:13px;font-weight:600;text-decoration:none}.setup-check-row .text-link:hover{text-decoration:underline}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.form-grid .primary-button{align-self:end;min-height:42px}.setup-check-row .status-pill{font-size:11px}
 @media(max-width:620px){.form-grid{grid-template-columns:1fr}.setup-check-row{gap:8px}.setup-check-row .status-pill{margin-left:46px}}
+
+
+/* Public marketing and legal pages */
+.public-site { min-height: 100vh; background: #fbfcfb; color: #17211d; }
+.public-header { min-height: 76px; padding: 0 clamp(20px, 6vw, 88px); display: flex; align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid #e5ebe7; background: #fff; }
+.public-brand { font-weight: 800; font-size: 18px; letter-spacing: -.04em; color: #173f32; white-space: nowrap; }
+.public-brand span { margin-left: 8px; color: #849188; font-size: 10px; font-weight: 600; letter-spacing: .04em; }
+.public-header nav, .public-footer nav { display: flex; align-items: center; flex-wrap: wrap; gap: 22px; color: #59675f; font-size: 12px; }
+.public-header nav a:hover, .public-footer nav a:hover { color: #176b50; }
+.public-login { border: 1px solid #dce6df; border-radius: 7px; padding: 9px 14px; color: #176b50; font-weight: 700; }
+.public-content { width: min(900px, calc(100% - 40px)); margin: 0 auto; padding: 72px 0 80px; }
+.public-eyebrow { color: #176b50; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.public-content > h1 { max-width: 780px; margin: 14px 0 14px; font-size: clamp(34px, 5vw, 54px); line-height: 1.05; letter-spacing: -.055em; }
+.public-intro { max-width: 740px; margin: 0; color: #637168; font-size: 16px; line-height: 1.8; }
+.public-updated { margin-top: 18px; color: #8a968f; font-size: 11px; }
+.public-section { padding: 27px 0; border-bottom: 1px solid #e8ede9; }
+.public-section h2, .public-contact-panel h2 { margin: 0 0 12px; font-size: 19px; letter-spacing: -.025em; }
+.public-section p, .public-section li, .public-contact-panel p { color: #59675f; font-size: 13px; line-height: 1.85; }
+.public-section p { margin: 9px 0; }
+.public-section ul { padding-left: 21px; }
+.public-section li { margin: 5px 0; }
+.public-contact-panel { margin-top: 28px; padding: 23px; border: 1px solid #e2eae4; border-radius: 12px; background: #f5f8f5; }
+.public-contact-panel p { margin: 8px 0; }
+.public-contact-panel strong { color: #34443a; }
+.public-footer { padding: 25px clamp(20px, 6vw, 88px); display: flex; justify-content: space-between; align-items: center; gap: 20px; border-top: 1px solid #e5ebe7; background: #fff; color: #87938b; font-size: 11px; }
+@media (max-width: 700px) {
+  .public-header { padding: 17px 18px; align-items: flex-start; flex-direction: column; gap: 15px; }
+  .public-header nav { gap: 15px; }
+  .public-content { padding: 48px 0 56px; }
+  .public-footer { align-items: flex-start; flex-direction: column; }
+  .public-footer nav { gap: 13px; }
+}

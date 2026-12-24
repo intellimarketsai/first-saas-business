@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-type Section = { heading: string; paragraphs: string[]; bullets?: string[] };
+type Section = { heading: string; paragraphs?: string[]; bullets?: string[] };
 
 export function PublicPage({ eyebrow = "AI-BOS", title, intro, sections, updated }: {
   eyebrow?: string; title: string; intro: string; sections: Section[]; updated?: string;
@@ -18,7 +18,7 @@ export function PublicPage({ eyebrow = "AI-BOS", title, intro, sections, updated
       <div className="public-eyebrow">{eyebrow}</div><h1>{title}</h1><p className="public-intro">{intro}</p>
       {updated && <p className="public-updated">Last updated: {updated}</p>}
       {sections.map((section) => <section className="public-section" key={section.heading}>
-        <h2>{section.heading}</h2>{section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        <h2>{section.heading}</h2>{section.paragraphs?.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
         {section.bullets && <ul>{section.bullets.map((item) => <li key={item}>{item}</li>)}</ul>}
       </section>)}
       <aside className="public-contact-panel"><h2>Operator and support details</h2>

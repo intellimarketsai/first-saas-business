@@ -105,6 +105,10 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
     planCode, startsAt: startAt ? new Date(startAt * 1000).toISOString() : now.toISOString()
   };
 }
+export async function cancelRazorpaySubscription(subscriptionId: string, cancelAtCycleEnd: boolean) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) throw new BillingValidationError("The linked provider subscription ID is invalid.");
+  return razorpayRequest(`/subscriptions/${subscriptionId}/cancel`, "POST", { cancel_at_cycle_end: cancelAtCycleEnd });
+}
 function validSignature(rawBody: Buffer, signature: string, secret: string) {
   const expected = createHmac("sha256", secret).update(rawBody).digest();
   let supplied: Buffer;

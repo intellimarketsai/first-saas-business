@@ -21,7 +21,23 @@ async function ensureSubscription(db: any, businessId: string) {
     [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
   }
   if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= new Date()) {
-    await db.update(businessSubscriptions).set({planId:"plan_starter",status:"expired",trialEndsAt:subscription.trialEndsAt,currentPeriodStart:null,currentPeriodEnd:null,cancelAtPeriodEnd:false,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
+    const now = new Date();
+    const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
+      ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
+    await db.update(businessSubscriptions).set({
+      ...(hasMandate ? {} : { planId: "plan_starter" }),
+      status: hasMandate ? "past_due" : "expired",
+      trialEndsAt: subscription.trialEndsAt,
+      currentPeriodStart: hasMandate ? subscription.currentPeriodStart : null,
+      currentPeriodEnd: hasMandate ? subscription.trialEndsAt : null,
+      gracePeriodEndsAt: hasMandate ? new Date(now.getTime() + 3 * 86400000) : null,
+      cancelAtPeriodEnd: false, updatedAt: now
+    }).where(eq(businessSubscriptions.id,subscription.id));
+    [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
+  }
+  if (subscription?.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt <= new Date()) {
+    await db.update(businessSubscriptions).set({ status: "expired", gracePeriodEndsAt: null, updatedAt: new Date() })
+      .where(eq(businessSubscriptions.id, subscription.id));
     [subscription] = await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,businessId)).limit(1);
   }
   if (subscription?.status === "active" && subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= new Date()) {
@@ -112,7 +128,7 @@ export async function reactivateSubscription(db:any,context:any) {
 }
 export async function assertPlanCapacity(db:any,businessId:string,resource:"stores"|"users"|"products",additional=1) {
   const subscription=await ensureSubscription(db,businessId);
-  if(!subscription || !["active","trialing"].includes(subscription.status)) throw new SubscriptionConflictError("The business subscription is not active. Contact billing support to restore access.");
+  if(!subscription || !["active","trialing"].includes(subscription.status) && !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > new Date())) throw new SubscriptionConflictError("The business subscription is not active. Contact billing support to restore access.");
   const [plan]=await db.select().from(saasPlans).where(eq(saasPlans.id,subscription.planId)).limit(1);
   const limit=resource==="stores"?plan.maxStores:resource==="users"?plan.maxUsers:plan.maxProducts;
   if(limit===null || limit===undefined) return;

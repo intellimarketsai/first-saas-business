@@ -217,6 +217,12 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - Added an operational runbook covering liveness vs readiness, graceful shutdown, deployment sequencing, least-privilege/security controls, migration discipline, backup/restore drills, monitoring, incident response and release gates.
 - Existing controls retained: server-side Supabase token verification, verified-email gate, tenant/store membership authorization, RBAC, audited mutations, bounded payloads/timeouts, explicit CORS, generic error responses, health/readiness endpoints and SIGINT/SIGTERM graceful shutdown.
 
+### Part 15 validation
+- CI run [51526589175](https://github.com/intellimarketsai/first-saas-business/actions/runs/51526589175) passed on `074dbc1ffd58437b58696c4b75a7607f4819ce6b`.
+- TypeScript typecheck and frontend/backend builds passed.
+- All 55 API/database tests passed (55 passed, 0 failed), including the new migration-runner replay-safety integration test and HTTP security-header checks.
+- Turso/libSQL migration step passed after the runner correction.
+
 ### Part 15 boundaries
 - Production hosting, TLS/WAF, secret-manager provisioning, distributed rate limiting, automated backup/PITR configuration, restore drills, monitoring/alerting, SIEM/on-call and approved RPO/RTO are infrastructure/operator tasks and are not provisioned by repository code.
 - Rate limiting remains in-memory per API process. HSTS assumes HTTPS is enforced by the production ingress.

@@ -12,7 +12,7 @@ export function PublicPage({ eyebrow = "AI-BOS", title, intro, sections, updated
   return <main className="public-site">
     <header className="public-header">
       <Link className="public-brand" href="/">AI-BOS <span>Business OS</span></Link>
-      <nav aria-label="Main navigation"><Link href="/pricing">Pricing</Link><Link href="/about">About</Link><Link href="/contact">Contact</Link><Link className="public-login" href="/login">Sign in</Link></nav>
+      <nav aria-label="Main navigation"><Link href="/pricing">Pricing</Link><Link href="/about">About</Link><Link href="/contact">Contact</Link><Link className="public-login" href="/login">Sign in</Link><Link className="public-get-started" href="/signup">Get started</Link></nav>
     </header>
     <article className="public-content">
       <div className="public-eyebrow">{eyebrow}</div><h1>{title}</h1><p className="public-intro">{intro}</p>

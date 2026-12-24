@@ -168,3 +168,16 @@ Do not use this scaffold for live retail transactions until the remaining securi
 - Estimated gross profit uses sale-time product cost snapshots; no FIFO/weighted-average valuation, posted COGS, or statutory P&L replacement.
 - Supplier invoice outstanding is a current snapshot, while purchase orders are filtered by creation date.
 - Forecasting, anomaly detection, custom report builder, scheduled email delivery, dashboards with saved widgets and analytical warehouse/TiDB remain future work.
+
+
+## Part 12 — AI intelligence & controlled agents
+- Added a permission-gated AI agent analysis endpoint, `POST /ai/agents/run`, using the same tenant/store authorization and date-range validation as Reports & BI.
+- Added deterministic specialist agents: inventory guardian (out-of-stock and reorder thresholds), margin analyst (negative estimated product margin), sales quality (elevated refund ratio), procurement watch (open purchase orders) and business health (negative estimated operating contribution).
+- Findings are prioritized by severity and include stable finding IDs, evidence, plain-language explanation and a recommended next step. Results are grounded in existing operational report read models; no model-generated financial or stock figures are accepted.
+- Added an AI Intelligence workspace with date/store-scope controls, agent execution, severity summary, evidence and recommendation cards.
+- Agents are recommendation-only in this release. They execute zero mutations; inventory, price, payment, accounting, tax and customer data cannot be changed by the agent path. Future execution requires a separate approval workflow, role checks, idempotency and audit events.
+- Added automated coverage for negative-margin detection, authorization and the no-side-effects contract. No new migration or external model-provider credential is required.
+
+### Part 12 boundaries
+- This is a deterministic, explainable agent foundation, not a connected LLM chat assistant. No external AI provider is called; free-form natural-language Q&A, forecasting/model training, memory, scheduled autonomous runs and approval-backed action execution remain future work.
+- Margin/operating contribution alerts inherit Part 11's management-estimate caveat and are not statutory accounting outputs.

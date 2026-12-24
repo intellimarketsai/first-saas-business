@@ -38,6 +38,7 @@ import { createExpense, ExpenseConflictError, ExpenseValidationError, listExpens
 import { AccountingConflictError, AccountingValidationError, createJournalEntry, getBalanceSheet, getGeneralLedger, getProfitAndLoss, getTrialBalance, listJournalEntries, listLedgerAccounts, reverseJournalEntry } from "./modules/finance/accounting.service.js";
 import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError, getCustomer, listCustomers } from "./modules/customers/customer.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
+import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
 import { addTeamMember, inviteTeamMember, listTeamMembers, removeTeamMember, updateTeamMember, setTeamMemberStatus, TeamConflictError, TeamValidationError } from "./modules/team/team.service.js";
 import {
   createSupplierInvoice, listSupplierInvoices, recordSupplierInvoicePayment,
@@ -107,7 +108,7 @@ function sendDomainError(reply: FastifyReply, error: unknown) {
   if (error instanceof BusinessAccessDeniedError) {
     return reply.code(403).send({ error: error.message });
   }
-  if (error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
+  if (error instanceof AgentValidationError || error instanceof CatalogueValidationError || error instanceof InventoryCountValidationError || error instanceof InventoryTransferValidationError || error instanceof InventoryReorderValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError || error instanceof SaleValidationError || error instanceof PurchaseValidationError || error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError || error instanceof ExpenseValidationError || error instanceof CustomerValidationError || error instanceof ReportValidationError || error instanceof TeamValidationError || error instanceof SupplierPayableValidationError || error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError) {
     return reply.code(400).send({ error: error.message });
   }
   if (error instanceof InventoryConflictError || error instanceof InventoryCountConflictError || error instanceof InsufficientStockError || error instanceof SaleConflictError || error instanceof PurchaseConflictError || error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError || error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError || error instanceof ExpenseConflictError || error instanceof CustomerConflictError || error instanceof TeamConflictError || error instanceof SupplierPayableConflictError || error instanceof StoreManagementConflictError || error instanceof PurchaseOrderConflictError || error instanceof AccountingConflictError) {
@@ -1276,6 +1277,20 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     } catch (error) {
       return sendDomainError(reply, error);
     }
+  });
+
+  app.post<{ Body: { from: string; to: string; scope?: "current_store" | "accessible_stores" } }>("/ai/agents/run", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["from", "to"],
+      properties: { from: { type: "string", minLength: 10, maxLength: 10 }, to: { type: "string", minLength: 10, maxLength: 10 }, scope: { type: "string", enum: ["current_store", "accessible_stores"] } }
+    } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
+    if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      return { run: await runBusinessAgents(database.db, context, request.body) };
+    } catch (error) { return sendDomainError(reply, error); }
   });
 
   app.get<{ Querystring: { date?: string } }>("/reports/daily-summary", async (request, reply) => {

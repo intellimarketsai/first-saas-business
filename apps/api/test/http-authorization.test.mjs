@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { buildApp } from "../dist/app.js";
 import { createTestDatabase } from "./helpers/database.mjs";
-import { createBusinessWorkspace, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
+import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
+import { startSubscriptionTrial } from "../dist/modules/saas/subscription.service.js";
 import { memberships, roles } from "../dist/db/schema.js";
 
 test("HTTP routes enforce authentication, tenant/store boundaries and role permissions", async () => {
@@ -44,6 +45,12 @@ test("HTTP routes enforce authentication, tenant/store boundaries and role permi
       storeName: "Outsider Store",
       storeCode: `HX-${suffix.slice(0, 6)}`
     });
+    // Business operations require an active subscription; use the one-time Growth trial
+    // for this authorization fixture instead of relying on the old free Starter default.
+    const ownerContext = await resolveBusinessContext(db, {
+      userId: owner.id, businessId: ownerWorkspace.business.id
+    });
+    await startSubscriptionTrial(db, ownerContext);
 
     const cashierRole = (await db.select().from(roles).where(eq(roles.key, "cashier")))[0];
     await db.update(memberships)

@@ -23,10 +23,10 @@ test("store management is business-scoped, permission-gated, audited and preserv
     assert.equal(edited.name, "North Branch Updated");
     assert.equal(edited.city, "Danapur");
 
-    await assert.rejects(updateStore(db, context, workspace.store.id, { isActive: false }),
-      (error) => error instanceof StoreManagementConflictError);
     const deactivated = await updateStore(db, context, second.id, { isActive: false });
     assert.equal(deactivated.isActive, false);
+    await assert.rejects(updateStore(db, context, workspace.store.id, { isActive: false }),
+      (error) => error instanceof StoreManagementConflictError);
     const all = await listBusinessStores(db, context, true);
     assert.equal(all.length, 2);
     assert.equal(all.find((row) => row.id === second.id).isActive, false);

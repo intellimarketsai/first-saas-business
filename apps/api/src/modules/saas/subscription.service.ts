@@ -99,18 +99,21 @@ export async function cancelSubscriptionAtPeriodEnd(db:any,context:any) {
   requireOwner(context);
   const subscription=await ensureSubscription(db,context.businessId);
   if(subscription.status==="canceled") throw new SubscriptionConflictError("The subscription is already canceled.");
-  if(!subscription.currentPeriodEnd && subscription.status !== "trialing") throw new SubscriptionConflictError("This subscription has no active billing period to cancel.");
+  const pendingMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
+    ["created", "authenticated"].includes(subscription.providerStatus ?? "") && !subscription.currentPeriodEnd;
+  if(!subscription.currentPeriodEnd && subscription.status !== "trialing" && !pendingMandate) throw new SubscriptionConflictError("This subscription has no active billing period to cancel.");
   let providerStatus = subscription.providerStatus;
   if (subscription.provider === "razorpay" && subscription.providerSubscriptionId) {
     const cycleEnd = subscription.status === "active" && Boolean(subscription.currentPeriodEnd && subscription.currentPeriodEnd > new Date());
     const result = await cancelRazorpaySubscription(subscription.providerSubscriptionId, cycleEnd);
     providerStatus = result.status ?? providerStatus;
   }
+  const cancelAtPeriodEnd = !pendingMandate;
   await db.transaction(async(tx:any)=>{
-    await tx.update(businessSubscriptions).set({cancelAtPeriodEnd:true,providerStatus,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
-    await tx.insert(auditEvents).values({id:randomUUID(),businessId:context.businessId,actorUserId:context.userId,action:"subscription.cancel_scheduled",entityType:"business_subscription",entityId:subscription.id,metadata:{effectiveAt:subscription.currentPeriodEnd.toISOString()}});
+    await tx.update(businessSubscriptions).set({cancelAtPeriodEnd,providerStatus,updatedAt:new Date()}).where(eq(businessSubscriptions.id,subscription.id));
+    await tx.insert(auditEvents).values({id:randomUUID(),businessId:context.businessId,actorUserId:context.userId,action:"subscription.cancel_scheduled",entityType:"business_subscription",entityId:subscription.id,metadata:{effectiveAt:subscription.currentPeriodEnd?.toISOString() ?? "immediate",pendingMandate}});
   });
-  return {cancelAtPeriodEnd:true,effectiveAt:subscription.currentPeriodEnd};
+  return {cancelAtPeriodEnd,effectiveAt:subscription.currentPeriodEnd ?? null};
 }
 export async function reactivateSubscription(db:any,context:any) {
   requireOwner(context);

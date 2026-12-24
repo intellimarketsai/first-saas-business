@@ -87,7 +87,7 @@ export async function getSetupReadiness(db: any, context: any) {
   const hardwareCount = await count(db, hardwareDevices, and(eq(hardwareDevices.businessId, context.businessId), eq(hardwareDevices.storeId, context.storeId), eq(hardwareDevices.status, "active")));
   const saved = new Map(progressRows.map((row: any) => [row.stepKey, row]));
   const steps = [
-    { key: "business_profile", title: "Business profile", required: true, complete: Boolean(business?.name && business?.businessType), href: "/settings/business" },
+    { key: "business_profile", title: "Business profile", required: true, complete: Boolean(business?.name && business?.businessType), href: "/setup" },
     { key: "store_profile", title: "Store details", required: true, complete: Boolean(store?.name && store?.code), href: "/stores" },
     { key: "catalogue", title: "Add products", required: true, complete: productCount > 0, href: "/products", detail: productCount + " active products" },
     { key: "opening_stock", title: "Enter opening stock", required: true, complete: openingMovementCount > 0, href: "/inventory", detail: openingMovementCount + " stock movements" },

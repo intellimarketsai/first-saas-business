@@ -30,12 +30,62 @@ import { recordInventoryMovement, InventoryConflictError, InsufficientStockError
 import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";
 import { createPurchaseOrder, approvePurchaseOrder, cancelPurchaseOrder, PurchaseOrderConflictError, PurchaseOrderValidationError } from "./modules/purchasing/purchase-orders.service.js";
 import { createJournalEntry, reverseJournalEntry, AccountingConflictError, AccountingValidationError } from "./modules/finance/accounting.service.js";
+import {
+  createBusinessWorkspace, createStore, updateStore, StoreManagementValidationError, StoreManagementConflictError,
+  type StoreInput
+} from "./modules/business/business.service.js";
+import {
+  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
+  setInventoryReorderLevel, findProductByBarcode
+} from "./modules/inventory/inventory.service.js";
+import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
+import {
+  startInventoryCount, recordInventoryCountItem, completeInventoryCount,
+  InventoryCountValidationError, InventoryCountConflictError
+} from "./modules/inventory/inventory-count.service.js";
+import { createSupplier } from "./modules/purchasing/purchasing.service.js";
+import {
+  createSaleReturn, createSaleVoid, SaleReturnConflictError, SaleReturnValidationError
+} from "./modules/sales/sales-return.service.js";
+import {
+  openStoreDay, closeStoreDay, recordCashAdjustment, setStoreOperatingSchedule,
+  StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError, InsufficientCashDrawerBalanceError
+} from "./modules/operations/store-day.service.js";
+import { createExpense, ExpenseConflictError, ExpenseValidationError } from "./modules/finance/expense.service.js";
+import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError } from "./modules/customers/customer.service.js";
+import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
+import {
+  addTeamMember, inviteTeamMember, updateTeamMember, removeTeamMember, setTeamMemberStatus,
+  TeamConflictError, TeamValidationError
+} from "./modules/team/team.service.js";
+import { assertPlanCapacity, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription } from "./modules/saas/subscription.service.js";
+import { updateBusinessProfile, saveSetupStep, SetupValidationError } from "./modules/setup/setup.service.js";
+import {
+  createSupplierInvoice, recordSupplierInvoicePayment, SupplierPayableConflictError, SupplierPayableValidationError
+} from "./modules/purchasing/supplier-payables.service.js";
+import {
+  registerHardwareDevice, updateHardwareDevice, recordHardwareHeartbeat,
+  createIntegrationConnection, updateIntegrationConnection,
+  IntegrationConflictError, IntegrationValidationError
+} from "./modules/integrations/integrations.service.js";
+import { createRazorpaySubscription, processRazorpayWebhook, BillingValidationError, BillingConflictError } from "./modules/saas/razorpay.service.js";
+import { Buffer } from "node:buffer";
 
 export type WorkerBindings = {
   TURSO_DATABASE_URL: string;
   TURSO_AUTH_TOKEN: string;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_MODE?: "test" | "live";
+  RAZORPAY_PLAN_STARTER?: string;
+  RAZORPAY_PLAN_GROWTH?: string;
+  RAZORPAY_PLAN_SCALE?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  RAZORPAY_WEBHOOK_TEST_MODE?: string;
+  RAZORPAY_WEBHOOK_TEST_SECRET?: string;
   WEB_ORIGINS: string;
   APP_ENV?: string;
   RATE_LIMIT_MODE?: "cloudflare" | "mock" | "off";
@@ -132,8 +182,24 @@ function sendDomainError(error: unknown, requestId: string): Response {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error instanceof CatalogueValidationError || error instanceof ReportValidationError ||
-      error instanceof BusinessProvisioningError) {
+      error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError ||
+      error instanceof InventoryTransferValidationError || error instanceof InventoryCountValidationError ||
+      error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError ||
+      error instanceof ExpenseValidationError || error instanceof CustomerValidationError ||
+      error instanceof AgentValidationError || error instanceof TeamValidationError ||
+      error instanceof SetupValidationError || error instanceof SupplierPayableValidationError ||
+      error instanceof IntegrationValidationError || error instanceof BillingValidationError) {
     return Response.json({ error: error.message }, { status: 400 });
+  }
+  if (error instanceof StoreManagementConflictError || error instanceof InventoryCountConflictError ||
+      error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError ||
+      error instanceof ExpenseConflictError || error instanceof CustomerConflictError ||
+      error instanceof TeamConflictError || error instanceof SupplierPayableConflictError ||
+      error instanceof IntegrationConflictError || error instanceof BillingConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
+  if (error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError) {
+    return Response.json({ error: error.message }, { status: 409 });
   }
   console.error("Worker request failed", {
     requestId,

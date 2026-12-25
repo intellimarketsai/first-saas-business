@@ -25,6 +25,11 @@ import {
 import { listLowStockProducts } from "./modules/inventory/inventory-reorder.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { SubscriptionConflictError } from "./modules/saas/subscription.service.js";
+import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
+import { recordInventoryMovement, InventoryConflictError, InsufficientStockError } from "./modules/inventory/inventory.service.js";
+import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";
+import { createPurchaseOrder, approvePurchaseOrder, cancelPurchaseOrder, PurchaseOrderConflictError, PurchaseOrderValidationError } from "./modules/purchasing/purchase-orders.service.js";
+import { createJournalEntry, reverseJournalEntry, AccountingConflictError, AccountingValidationError } from "./modules/finance/accounting.service.js";
 
 export type WorkerBindings = {
   TURSO_DATABASE_URL: string;
@@ -108,6 +113,16 @@ function readBearerToken(value?: string): string | null {
 function sendDomainError(error: unknown, requestId: string): Response {
   if (error instanceof BusinessAccessDeniedError) {
     return Response.json({ error: error.message }, { status: 403 });
+  }
+  if (error instanceof SaleConflictError || error instanceof InventoryConflictError ||
+      error instanceof PurchaseConflictError || error instanceof PurchaseOrderConflictError ||
+      error instanceof AccountingConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
+  if (error instanceof SaleValidationError || error instanceof PurchaseValidationError ||
+      error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError ||
+      error instanceof InsufficientStockError) {
+    return Response.json({ error: error.message }, { status: 400 });
   }
   if (error instanceof SubscriptionConflictError) {
     return Response.json({ error: error.message }, { status: 409 });
@@ -260,7 +275,7 @@ app.use("/reports/business-intelligence", businessContextMiddleware({ requireSto
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
 app.get("/health", (c) => c.json({
-  status: "ok", service: "ai-bos-api-worker", phase: "phase-1-read-only", version: "0.1.0"
+  status: "ok", service: "ai-bos-api-worker", phase: "phase-2-batch-a", version: "0.1.0"
 }));
 
 app.get("/ready", async (c) => {

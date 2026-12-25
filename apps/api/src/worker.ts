@@ -294,7 +294,7 @@ export const app = new Hono<AppEnv>();
 app.use("*", cors({
   origin: (origin, c) => getAllowedOrigins(c.env).includes(origin) ? origin : undefined,
   allowMethods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id"],
+  allowHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id", "x-device-token"],
   exposeHeaders: ["X-Request-Id"],
   maxAge: 600
 }));
@@ -302,7 +302,7 @@ app.use("*", cors({
 const mockRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 async function rateLimitMiddleware(c: any, next: () => Promise<void>) {
-  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay") return next();
+  if (c.req.path === "/health" || c.req.path === "/ready") return next();
   const mode = c.env.RATE_LIMIT_MODE ?? (c.env.APP_ENV === "production" ? "cloudflare" : "mock");
   if (mode === "off") {
     if (c.env.APP_ENV === "production") return c.json({ error: "Rate limiting cannot be disabled in production." }, 503);
@@ -366,7 +366,7 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
-  if (c.req.path === "/health" || c.req.path === "/ready") return next();
+  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
 
   const token = readBearerToken(c.req.header("authorization"));
   if (!token) return c.json({ error: "A bearer access token is required." }, 401);

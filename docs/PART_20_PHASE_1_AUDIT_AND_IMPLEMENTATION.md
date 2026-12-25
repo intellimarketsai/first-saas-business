@@ -34,7 +34,7 @@ This avoids trusting decoded, unsigned JWT claims. It does introduce an Auth net
 
 ### Node crypto and `nodejs_compat`
 
-The business and inventory services imported by the Worker use `node:crypto` for UUID generation. The Wrangler config explicitly enables `nodejs_compat`. Cloudflare documents Node crypto support in Workers with this compatibility mode; the actual bundled Worker still needs the workerd smoke test.
+The business and inventory services imported by the Worker use `node:crypto` for UUID generation. The Wrangler config explicitly records `nodejs_compat`. Because the configured compatibility date (2026-12-25) is later than 2026-08-04, Cloudflare already enables Node.js compatibility by default and treats the explicit flag as redundant; it is retained to make the runtime dependency visible. Cloudflare documents Node crypto as supported. The Wrangler/workerd smoke test also passes.
 
 ### Other runtime boundaries
 

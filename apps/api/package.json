@@ -11,7 +11,10 @@
     "test": "pnpm build && node --test --test-concurrency=1 test/*.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "pnpm build && node dist/db/migrate.js",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "worker:dev": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "worker:dry-run": "wrangler deploy --dry-run",
+    "worker:smoke": "bash test/worker-workerd-smoke.sh"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
@@ -19,12 +22,14 @@
     "drizzle-orm": "^0.44.7",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.0",
-    "@fastify/cors": "^10.0.2"
+    "@fastify/cors": "^10.0.2",
+    "hono": "^5.0.5"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "drizzle-kit": "^0.31.4",
     "tsx": "^4.19.0",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "wrangler": "^4.177.0"
   }
 }

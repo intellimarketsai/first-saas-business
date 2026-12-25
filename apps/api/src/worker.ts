@@ -1,0 +1,426 @@
+import { createClient } from "@libsql/client/web";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/libsql";
+import { Hono, type MiddlewareHandler } from "hono";
+import { cors } from "hono/cors";
+import { schema, businessSubscriptions } from "./db/schema.js";
+import {
+  BusinessAccessDeniedError,
+  BusinessProvisioningError,
+  listAccessibleStores,
+  listBusinessStores,
+  listBusinessesForUser,
+  resolveBusinessContext,
+  syncSupabaseIdentity
+} from "./modules/business/business.service.js";
+import type { VerifiedIdentity } from "./modules/auth/supabase-auth.js";
+import {
+  CatalogueValidationError,
+  getInventoryBalances,
+  listInventoryMovements,
+  listProductCategories,
+  listProducts
+} from "./modules/inventory/inventory.service.js";
+import { listLowStockProducts } from "./modules/inventory/inventory-reorder.service.js";
+import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
+import { SubscriptionConflictError } from "./modules/saas/subscription.service.js";
+
+export type WorkerBindings = {
+  TURSO_DATABASE_URL: string;
+  TURSO_AUTH_TOKEN: string;
+  SUPABASE_URL: string;
+  SUPABASE_ANON_KEY: string;
+  WEB_ORIGINS: string;
+  APP_ENV?: string;
+};
+
+type WorkerDatabase = {
+  db: any;
+};
+
+type WorkerVariables = {
+  identity: VerifiedIdentity;
+  requestId: string;
+  businessContext: any;
+};
+
+type AppEnv = { Bindings: WorkerBindings; Variables: WorkerVariables };
+
+const databaseCache = new WeakMap<object, WorkerDatabase>();
+
+function getDatabase(env: WorkerBindings): WorkerDatabase {
+  const cacheKey = env as object;
+  const cached = databaseCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (!env.TURSO_DATABASE_URL?.trim() || !env.TURSO_AUTH_TOKEN?.trim()) {
+    throw new Error("Turso Worker bindings are not configured.");
+  }
+
+  // Cloudflare Workers must use the fetch-compatible libSQL entrypoint.
+  // The Node default @libsql/client entrypoint is not supported in workerd.
+  const client = createClient({
+    url: env.TURSO_DATABASE_URL.trim(),
+    authToken: env.TURSO_AUTH_TOKEN.trim()
+  });
+  const database = { db: drizzle(client, { schema }) };
+  databaseCache.set(cacheKey, database);
+  return database;
+}
+
+function getAllowedOrigins(env: WorkerBindings): string[] {
+  return (env.WEB_ORIGINS || "http://localhost:3000")
+    .split(",").map((origin) => origin.trim()).filter(Boolean);
+}
+
+async function verifyAccessToken(env: WorkerBindings, token: string): Promise<VerifiedIdentity | null> {
+  if (!env.SUPABASE_URL?.trim() || !env.SUPABASE_ANON_KEY?.trim()) {
+    throw new Error("Supabase Auth Worker bindings are not configured.");
+  }
+  const supabase = createSupabaseClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
+  const { data, error } = await supabase.auth.getUser(token);
+  const user = data.user;
+  const userId = user?.id;
+  const email = user?.email;
+  if (error || typeof userId !== "string" || typeof email !== "string") return null;
+
+  const verifiedAt = user?.email_confirmed_at ?? user?.confirmed_at ?? null;
+  const metadata = user?.user_metadata;
+  return {
+    id: userId,
+    email,
+    displayName:
+      (typeof metadata?.full_name === "string" && metadata.full_name) ||
+      (typeof metadata?.name === "string" && metadata.name) ||
+      email,
+    emailVerifiedAt: verifiedAt ? new Date(verifiedAt) : null
+  };
+}
+
+function readBearerToken(value?: string): string | null {
+  if (!value) return null;
+  return /^Bearer\s+(.+)$/i.exec(value.trim())?.[1] ?? null;
+}
+
+function sendDomainError(error: unknown, requestId: string): Response {
+  if (error instanceof BusinessAccessDeniedError) {
+    return Response.json({ error: error.message }, { status: 403 });
+  }
+  if (error instanceof SubscriptionConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
+  if (error instanceof CatalogueValidationError || error instanceof ReportValidationError ||
+      error instanceof BusinessProvisioningError) {
+    return Response.json({ error: error.message }, { status: 400 });
+  }
+  console.error("Worker request failed", {
+    requestId,
+    errorName: error instanceof Error ? error.name : "UnknownError"
+  });
+  return Response.json(
+    { error: "The requested operation is temporarily unavailable." },
+    { status: 503 }
+  );
+}
+
+async function resolveContext(
+  env: WorkerBindings,
+  identity: VerifiedIdentity,
+  businessId: string | undefined,
+  storeId: string | undefined,
+  options: { requireStore?: boolean; enforceSubscription?: boolean } = {}
+) {
+  if (!businessId) throw new CatalogueValidationError("The X-Business-Id header is required.");
+  if (options.requireStore && !storeId) {
+    throw new CatalogueValidationError("The X-Store-Id header is required for this operation.");
+  }
+
+  const database = getDatabase(env);
+  // This is the existing first-login / invitation-acceptance synchronisation.
+  // It may update the local user profile and accept pending invitations.
+  await syncSupabaseIdentity(database.db, identity);
+  const context = await resolveBusinessContext(database.db, {
+    userId: identity.id, businessId, storeId
+  });
+
+  if (options.enforceSubscription) {
+    const [subscription] = await database.db.select().from(businessSubscriptions)
+      .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
+    const now = new Date();
+    if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
+      const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
+        ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
+      await database.db.update(businessSubscriptions).set({
+        ...(hasMandate ? {} : { planId: "plan_starter" }),
+        status: hasMandate ? "past_due" : "expired",
+        currentPeriodStart: hasMandate ? subscription.currentPeriodStart : null,
+        currentPeriodEnd: hasMandate ? subscription.trialEndsAt : null,
+        gracePeriodEndsAt: hasMandate ? new Date(now.getTime() + 3 * 86400000) : null,
+        cancelAtPeriodEnd: false, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
+      if (!hasMandate) {
+        throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+      }
+    }
+    if (subscription?.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt <= now) {
+      await database.db.update(businessSubscriptions).set({
+        status: "expired", gracePeriodEndsAt: null, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
+      throw new SubscriptionConflictError("The payment grace period has ended. Update your payment mandate to restore business operations.");
+    }
+    if (subscription?.status === "active" && subscription.cancelAtPeriodEnd &&
+        subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
+      await database.db.update(businessSubscriptions).set({
+        status: "canceled", canceledAt: now, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
+      throw new SubscriptionConflictError("The subscription has ended. Activate a paid plan to continue using business operations.");
+    }
+    if (!subscription || (!["active", "trialing"].includes(subscription.status) &&
+        !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > now))) {
+      throw new SubscriptionConflictError("An active subscription is required. Start the Growth trial or request paid plan activation.");
+    }
+  }
+  return context;
+}
+
+function businessContextMiddleware(
+  options: { requireStore?: boolean; enforceSubscription?: boolean } = {}
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    try {
+      const context = await resolveContext(
+        c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"), options
+      );
+      c.set("businessContext", context);
+      await next();
+    } catch (error) {
+      return sendDomainError(error, c.get("requestId") as string);
+    }
+  };
+}
+
+export const app = new Hono<AppEnv>();
+
+app.use("*", cors({
+  origin: (origin, c) => getAllowedOrigins(c.env).includes(origin) ? origin : undefined,
+  allowMethods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id"],
+  exposeHeaders: ["X-Request-Id"],
+  maxAge: 600
+}));
+
+app.use("*", async (c, next) => {
+  const requestId = crypto.randomUUID();
+  c.set("requestId", requestId);
+  c.header("X-Request-Id", requestId);
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("X-Permitted-Cross-Domain-Policies", "none");
+  c.header("X-DNS-Prefetch-Control", "off");
+  c.header("Cross-Origin-Resource-Policy", "same-site");
+  if (c.env.APP_ENV === "production") {
+    c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  await next();
+});
+
+app.use("*", async (c, next) => {
+  if (c.req.path === "/health" || c.req.path === "/ready") return next();
+
+  const token = readBearerToken(c.req.header("authorization"));
+  if (!token) return c.json({ error: "A bearer access token is required." }, 401);
+
+  let identity: VerifiedIdentity | null;
+  try {
+    identity = await verifyAccessToken(c.env, token);
+  } catch {
+    return c.json({ error: "Authentication is temporarily unavailable." }, 503);
+  }
+  if (!identity) return c.json({ error: "The access token is invalid or expired." }, 401);
+  if (!identity.emailVerifiedAt) {
+    return c.json({ error: "Verify your email address before using business features." }, 403);
+  }
+  c.set("identity", identity);
+  await next();
+});
+
+app.use("/business-context", businessContextMiddleware());
+app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
+app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
+app.use("/inventory/balances", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+
+app.get("/health", (c) => c.json({
+  status: "ok", service: "ai-bos-api-worker", phase: "phase-1-read-only", version: "0.1.0"
+}));
+
+app.get("/ready", async (c) => {
+  try {
+    await getDatabase(c.env).db.run(sql`SELECT 1`);
+    return c.json({ status: "ready", database: "reachable" });
+  } catch {
+    return c.json({ status: "not_ready", database: "unavailable" }, 503);
+  }
+});
+
+app.get("/auth/me", async (c) => {
+  try {
+    const profile = await syncSupabaseIdentity(getDatabase(c.env).db, c.get("identity"));
+    return c.json({ user: profile });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/businesses", async (c) => {
+  try {
+    const identity = c.get("identity");
+    const db = getDatabase(c.env).db;
+    await syncSupabaseIdentity(db, identity);
+    return c.json({ businesses: await listBusinessesForUser(db, identity.id) });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/businesses/:businessId/stores", async (c) => {
+  try {
+    const identity = c.get("identity");
+    const db = getDatabase(c.env).db;
+    await syncSupabaseIdentity(db, identity);
+    return c.json({
+      stores: await listAccessibleStores(db, {
+        userId: identity.id, businessId: c.req.param("businessId")
+      })
+    });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/businesses/:businessId/stores/manage", async (c) => {
+  try {
+    const context = await resolveContext(
+      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
+      { enforceSubscription: true }
+    );
+    if (context.businessId !== c.req.param("businessId")) {
+      throw new BusinessAccessDeniedError();
+    }
+    const stores = await listBusinessStores(
+      getDatabase(c.env).db, context, c.req.query("includeInactive") === "true"
+    );
+    return c.json({ stores });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/business-context", async (c) => {
+  try {
+    return c.json({ context: c.get("businessContext") });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/products", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    const limitValue = c.req.query("limit");
+    const limit = limitValue === undefined ? undefined : Number(limitValue);
+    const products = await listProducts(getDatabase(c.env).db, context, c.req.query("q") ?? "", limit, {
+      includeInactive: c.req.query("includeInactive") === "true",
+      categoryId: c.req.query("categoryId")
+    });
+    return c.json({ products });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/product-categories", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    const categories = await listProductCategories(
+      getDatabase(c.env).db, context, c.req.query("includeInactive") === "true"
+    );
+    return c.json({ categories });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/inventory/balances", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    const balances = await getInventoryBalances(getDatabase(c.env).db, context, c.req.query("productId"));
+    return c.json({ balances });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/inventory/low-stock", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    return c.json({ products: await listLowStockProducts(getDatabase(c.env).db, context) });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/inventory/movements", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/reports/business-intelligence", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    if (!from || !to) {
+      return c.json({ error: "The from and to query parameters are required." }, 400);
+    }
+    const report = await getBusinessIntelligence(getDatabase(c.env).db, context, {
+      from, to,
+      scope: c.req.query("scope") as "current_store" | "accessible_stores" | undefined
+    });
+    return c.json({ report });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+app.get("/reports/daily-summary", async (c) => {
+  try {
+    const context = c.get("businessContext");
+    const summary = await getDailySummary(getDatabase(c.env).db, context, c.req.query("date"));
+    return c.json({ summary });
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
+// Phase 1 deliberately exposes no write, POS, billing mutation or webhook routes.
+app.all("*", (c) => c.req.method === "GET"
+  ? c.json({ error: "Not found." }, 404)
+  : c.json({ error: "This endpoint is not enabled in Worker Phase 1." }, 501));
+
+app.onError((error, c) => sendDomainError(error, c.get("requestId") as string));
+
+export default app;

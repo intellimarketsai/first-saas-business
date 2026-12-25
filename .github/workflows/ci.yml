@@ -35,6 +35,12 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Bundle Cloudflare Worker (Wrangler dry run)
+        run: pnpm --filter @ai-bos/api worker:dry-run
+
+      - name: Smoke test Worker in workerd
+        run: pnpm --filter @ai-bos/api worker:smoke
+
       - name: Test API and database constraints
         run: pnpm --filter @ai-bos/api test
 

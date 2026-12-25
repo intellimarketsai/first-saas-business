@@ -82,17 +82,18 @@ async function verifyAccessToken(env: WorkerBindings, token: string): Promise<Ve
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
   });
   const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user?.email) return null;
-
   const user = data.user;
+  if (error || !user?.id || !user.email) return null;
+
+  const email = user.email;
   const verifiedAt = user.email_confirmed_at ?? user.confirmed_at ?? null;
   return {
     id: user.id,
-    email: user.email,
+    email,
     displayName:
       (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
       (typeof user.user_metadata?.name === "string" && user.user_metadata.name) ||
-      user.email,
+      email,
     emailVerifiedAt: verifiedAt ? new Date(verifiedAt) : null
   };
 }

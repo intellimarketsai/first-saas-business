@@ -1,4 +1,21 @@
 import { createClient } from "@libsql/client/web";
+
+import { listInventoryCounts, getInventoryCount } from "./modules/inventory/inventory-count.service.js";
+import { findProductByBarcode } from "./modules/inventory/inventory.service.js";
+import { listSales, getSale } from "./modules/sales/sales.service.js";
+import { listSaleReturns } from "./modules/sales/sales-return.service.js";
+import { listSuppliers, listGoodsReceipts, getGoodsReceipt } from "./modules/purchasing/purchasing.service.js";
+import { listPurchaseOrders } from "./modules/purchasing/purchase-orders.service.js";
+import { getCurrentStoreDay, getStoreOperatingSchedule } from "./modules/operations/store-day.service.js";
+import { listExpenses } from "./modules/finance/expense.service.js";
+import { listCustomers, getCustomer } from "./modules/customers/customer.service.js";
+import { listTeamMembers } from "./modules/team/team.service.js";
+import { listSubscriptionPlans, getSubscriptionOverview, listSubscriptionInvoices } from "./modules/saas/subscription.service.js";
+import { getSetupReadiness } from "./modules/setup/setup.service.js";
+import { listSupplierInvoices } from "./modules/purchasing/supplier-payables.service.js";
+import { listLedgerAccounts, listJournalEntries, getTrialBalance, getProfitAndLoss, getBalanceSheet, getGeneralLedger } from "./modules/finance/accounting.service.js";
+import { listHardwareDevices, listIntegrationConnections } from "./modules/integrations/integrations.service.js";
+
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
@@ -1071,6 +1088,126 @@ app.post("/webhooks/razorpay", async (c) => {
     const result = await processRazorpayWebhook(getDatabase(c.env).db, { rawBody, signature, eventId }, c.env.RAZORPAY_WEBHOOK_SECRET);
     return c.json(result);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+
+/* Phase 3 — remaining Fastify read handlers. These handlers call the same
+   domain services and resolve tenant context on every request. */
+app.get("/inventory/counts", async (c) => {
+  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ counts: await listInventoryCounts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/inventory/counts/:countId", async (c) => {
+  try { const ctx = await workerContext(c, true); const result = await getInventoryCount(getDatabase(c.env).db, ctx, c.req.param("countId")); return result ? c.json(result) : c.json({ error: "Stock count not found." }, 404); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/products/by-barcode/:barcode", async (c) => {
+  try { const ctx = await workerContext(c); const result = await findProductByBarcode(getDatabase(c.env).db, ctx, c.req.param("barcode")); return result ? c.json({ product: result }) : c.json({ error: "Product not found." }, 404); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/sales", async (c) => {
+  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ sales: await listSales(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/sales/:saleId", async (c) => {
+  try { const ctx = await workerContext(c, true); const result = await getSale(getDatabase(c.env).db, ctx, c.req.param("saleId")); return result ? c.json(result) : c.json({ error: "Sale not found." }, 404); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/suppliers", async (c) => {
+  try { const ctx = await workerContext(c); return c.json({ suppliers: await listSuppliers(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/purchasing/receipts", async (c) => {
+  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ receipts: await listGoodsReceipts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/purchasing/receipts/:receiptId", async (c) => {
+  try { const ctx = await workerContext(c, true); const result = await getGoodsReceipt(getDatabase(c.env).db, ctx, c.req.param("receiptId")); return result ? c.json(result) : c.json({ error: "Goods receipt not found." }, 404); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/sales/:saleId/returns", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ returns: await listSaleReturns(getDatabase(c.env).db, ctx, c.req.param("saleId")) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/operations/day/current", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ currentDay: await getCurrentStoreDay(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/operations/schedule", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ schedule: await getStoreOperatingSchedule(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/expenses", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ expenses: await listExpenses(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/customers", async (c) => {
+  try { const ctx = await workerContext(c); return c.json({ customers: await listCustomers(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/customers/:customerId", async (c) => {
+  try { const ctx = await workerContext(c); const result = await getCustomer(getDatabase(c.env).db, ctx, c.req.param("customerId")); return result ? c.json({ customer: result }) : c.json({ error: "Customer not found." }, 404); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/team/members", async (c) => {
+  try { const ctx = await workerContext(c); return c.json({ members: await listTeamMembers(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/saas/plans", async (c) => {
+  try { return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/saas/subscription", async (c) => {
+  try { const ctx = await workerContext(c); return c.json(await getSubscriptionOverview(getDatabase(c.env).db, ctx)); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/saas/invoices", async (c) => {
+  try { const ctx = await workerContext(c); return c.json({ invoices: await listSubscriptionInvoices(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/setup/readiness", async (c) => {
+  try { const ctx = await workerContext(c); return c.json(await getSetupReadiness(getDatabase(c.env).db, ctx)); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/supplier-invoices", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ invoices: await listSupplierInvoices(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/purchasing/orders", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/accounts", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ accounts: await listLedgerAccounts(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/journals", async (c) => {
+  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ entries: await listJournalEntries(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/reports/trial-balance", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json(await getTrialBalance(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/reports/profit-and-loss", async (c) => {
+  try { const ctx = await workerContext(c, true); const today = new Date().toISOString().slice(0,10); return c.json(await getProfitAndLoss(getDatabase(c.env).db, ctx, c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/reports/balance-sheet", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json(await getBalanceSheet(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/accounting/reports/general-ledger", async (c) => {
+  try { const ctx = await workerContext(c, true); const today = new Date().toISOString().slice(0,10); return c.json(await getGeneralLedger(getDatabase(c.env).db, ctx, c.req.query("accountCode") ?? "", c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/integrations/hardware/devices", async (c) => {
+  try { const ctx = await workerContext(c, true); return c.json({ devices: await listHardwareDevices(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
+});
+app.get("/integrations/connections", async (c) => {
+  try { const ctx = await workerContext(c); return c.json({ connections: await listIntegrationConnections(getDatabase(c.env).db, ctx) }); }
+  catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 
 app.all("*", (c) => c.req.method === "GET"

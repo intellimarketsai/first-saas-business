@@ -103,7 +103,12 @@ Before cutover, verify:
 
 ## 6. Vercel frontend configuration
 
-Configure the frontend's public Supabase URL/key and public application URL using the names in the current frontend `.env.example`. Configure legal public values:
+Configure these Vercel environment variables (use the production Worker URL and verified Supabase project):
+- `NEXT_PUBLIC_API_BASE_URL`
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+Configure legal public values:
 - `NEXT_PUBLIC_LEGAL_ENTITY`
 - `NEXT_PUBLIC_BUSINESS_ADDRESS`
 - `NEXT_PUBLIC_SUPPORT_EMAIL`

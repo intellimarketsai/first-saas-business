@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local Worker development. Never commit real credentials.
+TURSO_DATABASE_URL=libsql://your-database.turso.io
+TURSO_AUTH_TOKEN=replace-with-a-local-development-token
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=replace-with-your-supabase-anon-key

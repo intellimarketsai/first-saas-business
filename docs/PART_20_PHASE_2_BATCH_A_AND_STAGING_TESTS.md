@@ -54,14 +54,14 @@ The committed Wrangler config includes a sample binding namespace ID `1001`, wit
 From `apps/api`:
 
 1. Copy `.staging.env.example` to `.staging.env`.
-2. Fill a disposable staging Worker URL, a short-lived verified Supabase access token, an authorized business/store, and a different business/store the test user must not access.
+2. Fill a disposable staging Worker URL, a short-lived verified Supabase access token, an authorized business/store, a second store in the same business that the user must not access, and a separate business/store the user must not access.
 3. Run:
 
 ```bash
 pnpm worker:staging:test
 ```
 
-The script is read-only. It checks health, authenticated profile, business context, catalogue, inventory balances, daily summary, missing-token rejection and cross-business denial. It does not mutate inventory or create sales. It needs `curl` and a deployed staging Worker with real Turso/Supabase bindings.
+The script is read-only. It checks health, authenticated profile, business context, catalogue, inventory balances, daily summary, missing-token rejection, cross-store denial and cross-business denial. It does not mutate inventory or create sales. It needs `curl` and a deployed staging Worker with real Turso/Supabase bindings.
 
 ## 5. Required environment and secrets
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read-only staging checks. This script never creates, updates, or deletes business data.
+# No operational writes are issued. Existing auth/context middleware may sync the test user's profile/invitation state.
 if [[ -f ".staging.env" ]]; then
   set -a
   # shellcheck disable=SC1091
@@ -51,4 +51,4 @@ request 401 "missing bearer rejected" "/products" -H "$BUSINESS" -H "$STORE"
 request denied "cross-store isolation" "/business-context" -H "$AUTH" -H "$BUSINESS" -H "X-Store-Id: $OTHER_STORE_ID"
 request denied "cross-business isolation" "/business-context" -H "$AUTH" -H "X-Business-Id: $OTHER_BUSINESS_ID" -H "X-Store-Id: $OTHER_BUSINESS_STORE_ID"
 
-echo "All read-only staging integration checks passed."
+echo "All staging API and tenant-isolation checks passed (no operational writes)."

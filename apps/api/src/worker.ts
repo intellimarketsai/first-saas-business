@@ -241,11 +241,14 @@ async function rateLimitMiddleware(c: any, next: () => Promise<void>) {
     return next();
   }
   const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  // Hash a bearer token when present so authenticated stores sharing one NAT do not share a bucket.
+  // Anonymous traffic falls back to source IP as a coarse abuse-control key.
   const routeGroup = c.req.path.startsWith("/sales") ? "pos" :
     c.req.path.startsWith("/inventory") ? "inventory" :
     c.req.path.startsWith("/purchasing") ? "purchasing" :
     c.req.path.startsWith("/accounting") ? "accounting" : "api";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${ip}:${routeGroup}`));
+  const actor = c.req.header("authorization") ?? ip;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${actor}:${routeGroup}`));
   const key = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
   const limit = Math.max(1, Number(c.env.RATE_LIMIT_REQUESTS ?? 120));
   const windowSeconds = Math.max(10, Number(c.env.RATE_LIMIT_WINDOW_SECONDS ?? 60));

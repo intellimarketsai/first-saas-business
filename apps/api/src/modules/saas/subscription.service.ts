@@ -95,7 +95,7 @@ export async function requestSubscriptionPlan(db:any,context:any,input:{planCode
   });
   return {id,status:"pending",planCode:plan.code,planName:plan.name};
 }
-export async function cancelSubscriptionAtPeriodEnd(db:any,context:any) {
+export async function cancelSubscriptionAtPeriodEnd(db:any,context:any,providerEnv?:Record<string,string|undefined>) {
   requireOwner(context);
   const subscription=await ensureSubscription(db,context.businessId);
   if(subscription.status==="canceled") throw new SubscriptionConflictError("The subscription is already canceled.");
@@ -105,7 +105,7 @@ export async function cancelSubscriptionAtPeriodEnd(db:any,context:any) {
   let providerStatus = subscription.providerStatus;
   if (subscription.provider === "razorpay" && subscription.providerSubscriptionId) {
     const cycleEnd = subscription.status === "active" && Boolean(subscription.currentPeriodEnd && subscription.currentPeriodEnd > new Date());
-    const result = await cancelRazorpaySubscription(subscription.providerSubscriptionId, cycleEnd);
+    const result = await cancelRazorpaySubscription(subscription.providerSubscriptionId, cycleEnd, providerEnv);
     providerStatus = result.status ?? providerStatus;
   }
   const cancelAtPeriodEnd = !pendingMandate;

@@ -7,7 +7,17 @@
   "workers_dev": true,
   "preview_urls": false,
   "upload_source_maps": true,
+  "ratelimits": [
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ],
   "vars": {
+    "RATE_LIMIT_MODE": "mock",
+    "RATE_LIMIT_REQUESTS": "120",
+    "RATE_LIMIT_WINDOW_SECONDS": "60",
     "WEB_ORIGINS": "http://localhost:3000",
     "APP_ENV": "development"
   }

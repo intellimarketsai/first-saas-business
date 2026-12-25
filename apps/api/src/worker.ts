@@ -25,6 +25,11 @@ import {
 import { listLowStockProducts } from "./modules/inventory/inventory-reorder.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { SubscriptionConflictError } from "./modules/saas/subscription.service.js";
+import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
+import { recordInventoryMovement, InventoryConflictError, InsufficientStockError } from "./modules/inventory/inventory.service.js";
+import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";
+import { createPurchaseOrder, approvePurchaseOrder, cancelPurchaseOrder, PurchaseOrderConflictError, PurchaseOrderValidationError } from "./modules/purchasing/purchase-orders.service.js";
+import { createJournalEntry, reverseJournalEntry, AccountingConflictError, AccountingValidationError } from "./modules/finance/accounting.service.js";
 
 export type WorkerBindings = {
   TURSO_DATABASE_URL: string;
@@ -33,6 +38,10 @@ export type WorkerBindings = {
   SUPABASE_ANON_KEY: string;
   WEB_ORIGINS: string;
   APP_ENV?: string;
+  RATE_LIMIT_MODE?: "cloudflare" | "mock" | "off";
+  RATE_LIMIT_REQUESTS?: string;
+  RATE_LIMIT_WINDOW_SECONDS?: string;
+  API_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
 
 type WorkerDatabase = {
@@ -108,6 +117,16 @@ function readBearerToken(value?: string): string | null {
 function sendDomainError(error: unknown, requestId: string): Response {
   if (error instanceof BusinessAccessDeniedError) {
     return Response.json({ error: error.message }, { status: 403 });
+  }
+  if (error instanceof SaleConflictError || error instanceof InventoryConflictError ||
+      error instanceof PurchaseConflictError || error instanceof PurchaseOrderConflictError ||
+      error instanceof AccountingConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
+  if (error instanceof SaleValidationError || error instanceof PurchaseValidationError ||
+      error instanceof PurchaseOrderValidationError || error instanceof AccountingValidationError ||
+      error instanceof InsufficientStockError) {
+    return Response.json({ error: error.message }, { status: 400 });
   }
   if (error instanceof SubscriptionConflictError) {
     return Response.json({ error: error.message }, { status: 409 });
@@ -212,6 +231,54 @@ app.use("*", cors({
   maxAge: 600
 }));
 
+const mockRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+async function rateLimitMiddleware(c: any, next: () => Promise<void>) {
+  if (c.req.path === "/health" || c.req.path === "/ready") return next();
+  const mode = c.env.RATE_LIMIT_MODE ?? (c.env.APP_ENV === "production" ? "cloudflare" : "mock");
+  if (mode === "off") {
+    if (c.env.APP_ENV === "production") return c.json({ error: "Rate limiting cannot be disabled in production." }, 503);
+    return next();
+  }
+  const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  // Hash a bearer token when present so authenticated stores sharing one NAT do not share a bucket.
+  // Anonymous traffic falls back to source IP as a coarse abuse-control key.
+  const routeGroup = c.req.path.startsWith("/sales") ? "pos" :
+    c.req.path.startsWith("/inventory") ? "inventory" :
+    c.req.path.startsWith("/purchasing") ? "purchasing" :
+    c.req.path.startsWith("/accounting") ? "accounting" : "api";
+  const actor = c.req.header("authorization") ?? ip;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${actor}:${routeGroup}`));
+  const key = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const limit = Math.max(1, Number(c.env.RATE_LIMIT_REQUESTS ?? 120));
+  const windowSeconds = Math.max(10, Number(c.env.RATE_LIMIT_WINDOW_SECONDS ?? 60));
+  let allowed = true;
+  if (mode === "cloudflare") {
+    if (!c.env.API_LIMITER) return c.json({ error: "Cloudflare rate-limit binding is not configured." }, 503);
+    try {
+      allowed = (await c.env.API_LIMITER.limit({ key })).success;
+    } catch {
+      return c.json({ error: "Rate-limit service is temporarily unavailable." }, 503);
+    }
+  } else if (mode === "mock") {
+    if (c.env.APP_ENV === "production") return c.json({ error: "Mock rate limiting is forbidden in production." }, 503);
+    const now = Date.now();
+    const current = mockRateBuckets.get(key);
+    if (!current || current.resetAt <= now) {
+      mockRateBuckets.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
+    } else {
+      current.count += 1;
+      allowed = current.count <= limit;
+    }
+  } else {
+    return c.json({ error: "Unknown rate-limit mode." }, 503);
+  }
+  if (!allowed) return c.json({ error: "Rate limit exceeded. Retry later." }, 429);
+  await next();
+}
+
+app.use("*", rateLimitMiddleware);
+
 app.use("*", async (c, next) => {
   const requestId = crypto.randomUUID();
   c.set("requestId", requestId);
@@ -255,12 +322,11 @@ app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/inventory/balances", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
-app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
 app.get("/health", (c) => c.json({
-  status: "ok", service: "ai-bos-api-worker", phase: "phase-1-read-only", version: "0.1.0"
+  status: "ok", service: "ai-bos-api-worker", phase: "phase-2-batch-a", version: "0.1.0"
 }));
 
 app.get("/ready", async (c) => {
@@ -416,10 +482,103 @@ app.get("/reports/daily-summary", async (c) => {
   }
 });
 
-// Phase 1 deliberately exposes no write, POS, billing mutation or webhook routes.
+// Phase 2 Batch A: transactional writes reuse the existing domain services.
+app.use("/sales", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/purchasing/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/accounting/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+app.post("/sales", async (c) => {
+  try {
+    const body = await c.req.json();
+    if (!isRecord(body) || typeof body.idempotencyKey !== "string" ||
+        !Array.isArray(body.items) || !Array.isArray(body.payments)) {
+      return c.json({ error: "A valid sale payload is required." }, 400);
+    }
+    const result = await createSale(getDatabase(c.env).db, c.get("businessContext"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/inventory/movements", async (c) => {
+  try {
+    const body = await c.req.json();
+    if (!isRecord(body) || typeof body.productId !== "string" ||
+        typeof body.movementType !== "string" || !Number.isSafeInteger(body.quantityDeltaMicros) ||
+        typeof body.idempotencyKey !== "string") {
+      return c.json({ error: "A valid inventory movement payload is required." }, 400);
+    }
+    const result = await recordInventoryMovement(getDatabase(c.env).db, c.get("businessContext"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/purchasing/receipts", async (c) => {
+  try {
+    const body = await c.req.json();
+    if (!isRecord(body) || typeof body.supplierId !== "string" ||
+        typeof body.idempotencyKey !== "string" || !Array.isArray(body.items)) {
+      return c.json({ error: "A valid goods receipt payload is required." }, 400);
+    }
+    const result = await receiveGoods(getDatabase(c.env).db, c.get("businessContext"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/purchasing/orders", async (c) => {
+  try {
+    const body = await c.req.json();
+    if (!isRecord(body) || typeof body.supplierId !== "string" ||
+        typeof body.idempotencyKey !== "string" || !Array.isArray(body.items)) {
+      return c.json({ error: "A valid purchase order payload is required." }, 400);
+    }
+    const result = await createPurchaseOrder(getDatabase(c.env).db, c.get("businessContext"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/purchasing/orders/:orderId/approve", async (c) => {
+  try {
+    const order = await approvePurchaseOrder(getDatabase(c.env).db, c.get("businessContext"), c.req.param("orderId"));
+    return order ? c.json({ order }) : c.json({ error: "Purchase order not found." }, 404);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/purchasing/orders/:orderId/cancel", async (c) => {
+  try {
+    const order = await cancelPurchaseOrder(getDatabase(c.env).db, c.get("businessContext"), c.req.param("orderId"));
+    return order ? c.json({ order }) : c.json({ error: "Purchase order not found." }, 404);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/accounting/journals", async (c) => {
+  try {
+    const body = await c.req.json();
+    if (!isRecord(body) || typeof body.description !== "string" ||
+        typeof body.idempotencyKey !== "string" || !Array.isArray(body.lines)) {
+      return c.json({ error: "A valid journal entry payload is required." }, 400);
+    }
+    const result = await createJournalEntry(getDatabase(c.env).db, c.get("businessContext"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+app.post("/accounting/journals/:entryId/reverse", async (c) => {
+  try {
+    const result = await reverseJournalEntry(getDatabase(c.env).db, c.get("businessContext"), c.req.param("entryId"));
+    return result ? c.json(result) : c.json({ error: "Journal entry not found." }, 404);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Sale returns/voids, supplier payables, store-day, expenses, transfers/counts,
+// catalogue writes, team/setup, subscription mutation and webhooks remain disabled.
 app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
-  : c.json({ error: "This endpoint is not enabled in Worker Phase 1." }, 501));
+  : c.json({ error: "This endpoint is not enabled in the current Worker migration batch." }, 501));
 
 app.onError((error, c) => sendDomainError(error, c.get("requestId") as string));
 

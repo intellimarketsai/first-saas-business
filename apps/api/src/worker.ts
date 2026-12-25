@@ -2,7 +2,7 @@ import { createClient } from "@libsql/client/web";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { schema, businessSubscriptions } from "./db/schema.js";
 import {
@@ -42,6 +42,7 @@ type WorkerDatabase = {
 type WorkerVariables = {
   identity: VerifiedIdentity;
   requestId: string;
+  businessContext: any;
 };
 
 type AppEnv = { Bindings: WorkerBindings; Variables: WorkerVariables };
@@ -182,6 +183,22 @@ async function resolveContext(
   return context;
 }
 
+function businessContextMiddleware(
+  options: { requireStore?: boolean; enforceSubscription?: boolean } = {}
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    try {
+      const context = await resolveContext(
+        c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"), options
+      );
+      c.set("businessContext", context);
+      await next();
+    } catch (error) {
+      return sendDomainError(error, c.get("requestId"));
+    }
+  };
+}
+
 export const app = new Hono<AppEnv>();
 
 app.use("*", cors({
@@ -229,6 +246,15 @@ app.use("*", async (c, next) => {
   c.set("identity", identity);
   await next();
 });
+
+app.use("/business-context", businessContextMiddleware());
+app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
+app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
+app.use("/inventory/balances", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
 app.get("/health", (c) => c.json({
   status: "ok", service: "ai-bos-api-worker", phase: "phase-1-read-only", version: "0.1.0"
@@ -298,10 +324,7 @@ app.get("/businesses/:businessId/stores/manage", async (c) => {
 
 app.get("/business-context", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id")
-    );
-    return c.json({ context });
+    return c.json({ context: c.get("businessContext") });
   } catch (error) {
     return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
   }
@@ -309,10 +332,7 @@ app.get("/business-context", async (c) => {
 
 app.get("/products", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     const limitValue = c.req.query("limit");
     const limit = limitValue === undefined ? undefined : Number(limitValue);
     const products = await listProducts(getDatabase(c.env).db, context, c.req.query("q") ?? "", limit, {
@@ -327,10 +347,7 @@ app.get("/products", async (c) => {
 
 app.get("/product-categories", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     const categories = await listProductCategories(
       getDatabase(c.env).db, context, c.req.query("includeInactive") === "true"
     );
@@ -342,10 +359,7 @@ app.get("/product-categories", async (c) => {
 
 app.get("/inventory/balances", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { requireStore: true, enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     const balances = await getInventoryBalances(getDatabase(c.env).db, context, c.req.query("productId"));
     return c.json({ balances });
   } catch (error) {
@@ -355,10 +369,7 @@ app.get("/inventory/balances", async (c) => {
 
 app.get("/inventory/low-stock", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { requireStore: true, enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     return c.json({ products: await listLowStockProducts(getDatabase(c.env).db, context) });
   } catch (error) {
     return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
@@ -367,10 +378,7 @@ app.get("/inventory/low-stock", async (c) => {
 
 app.get("/inventory/movements", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { requireStore: true, enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
   } catch (error) {
     return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
@@ -379,10 +387,7 @@ app.get("/inventory/movements", async (c) => {
 
 app.get("/reports/business-intelligence", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { requireStore: true, enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     const from = c.req.query("from");
     const to = c.req.query("to");
     if (!from || !to) {
@@ -400,10 +405,7 @@ app.get("/reports/business-intelligence", async (c) => {
 
 app.get("/reports/daily-summary", async (c) => {
   try {
-    const context = await resolveContext(
-      c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
-      { requireStore: true, enforceSubscription: true }
-    );
+    const context = c.get("businessContext");
     const summary = await getDailySummary(getDatabase(c.env).db, context, c.req.query("date"));
     return c.json({ summary });
   } catch (error) {

@@ -270,7 +270,6 @@ app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/inventory/balances", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
-app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 

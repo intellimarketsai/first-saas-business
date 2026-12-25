@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const fastify = await readFile(resolve(root, "src/app.ts"), "utf8");
 const worker = await readFile(resolve(root, "src/worker.ts"), "utf8");
 

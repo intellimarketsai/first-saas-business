@@ -988,7 +988,7 @@ app.post("/saas/plan-requests", async (c) => {
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/cancel", async (c) => {
-  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c))); }
+  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c), razorpayEnv(c.env))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/reactivate", async (c) => {

@@ -30,12 +30,63 @@ import { recordInventoryMovement, InventoryConflictError, InsufficientStockError
 import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";
 import { createPurchaseOrder, approvePurchaseOrder, cancelPurchaseOrder, PurchaseOrderConflictError, PurchaseOrderValidationError } from "./modules/purchasing/purchase-orders.service.js";
 import { createJournalEntry, reverseJournalEntry, AccountingConflictError, AccountingValidationError } from "./modules/finance/accounting.service.js";
+import {
+  createBusinessWorkspace, createStore, updateStore, StoreManagementValidationError, StoreManagementConflictError,
+  type StoreInput
+} from "./modules/business/business.service.js";
+import {
+  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
+  findProductByBarcode
+} from "./modules/inventory/inventory.service.js";
+import { setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";
+import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
+import {
+  startInventoryCount, recordInventoryCountItem, completeInventoryCount,
+  InventoryCountValidationError, InventoryCountConflictError
+} from "./modules/inventory/inventory-count.service.js";
+import { createSupplier } from "./modules/purchasing/purchasing.service.js";
+import {
+  createSaleReturn, createSaleVoid, SaleReturnConflictError, SaleReturnValidationError
+} from "./modules/sales/sales-return.service.js";
+import {
+  openStoreDay, closeStoreDay, recordCashAdjustment, setStoreOperatingSchedule,
+  StoreDayConflictError, StoreDayNotOpenError, StoreDayValidationError, InsufficientCashDrawerBalanceError
+} from "./modules/operations/store-day.service.js";
+import { createExpense, ExpenseConflictError, ExpenseValidationError } from "./modules/finance/expense.service.js";
+import { createCustomer, updateCustomer, CustomerConflictError, CustomerValidationError } from "./modules/customers/customer.service.js";
+import { runBusinessAgents, AgentValidationError } from "./modules/ai/agent.service.js";
+import {
+  addTeamMember, inviteTeamMember, updateTeamMember, removeTeamMember, setTeamMemberStatus,
+  TeamConflictError, TeamValidationError
+} from "./modules/team/team.service.js";
+import { assertPlanCapacity, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription, SubscriptionValidationError } from "./modules/saas/subscription.service.js";
+import { updateBusinessProfile, saveSetupStep, SetupValidationError } from "./modules/setup/setup.service.js";
+import {
+  createSupplierInvoice, recordSupplierInvoicePayment, SupplierPayableConflictError, SupplierPayableValidationError
+} from "./modules/purchasing/supplier-payables.service.js";
+import {
+  registerHardwareDevice, updateHardwareDevice, recordHardwareHeartbeat,
+  createIntegrationConnection, updateIntegrationConnection,
+  IntegrationConflictError, IntegrationValidationError
+} from "./modules/integrations/integrations.service.js";
+import { createRazorpaySubscription, processRazorpayWebhook, verifyRazorpayWebhookSignature, BillingValidationError, BillingConflictError } from "./modules/saas/razorpay.service.js";
+import { Buffer } from "node:buffer";
 
 export type WorkerBindings = {
   TURSO_DATABASE_URL: string;
   TURSO_AUTH_TOKEN: string;
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_MODE?: "test" | "live";
+  RAZORPAY_PLAN_STARTER?: string;
+  RAZORPAY_PLAN_GROWTH?: string;
+  RAZORPAY_PLAN_SCALE?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
+  RAZORPAY_WEBHOOK_TEST_MODE?: string;
+  RAZORPAY_WEBHOOK_TEST_SECRET?: string;
   WEB_ORIGINS: string;
   APP_ENV?: string;
   RATE_LIMIT_MODE?: "cloudflare" | "mock" | "off";
@@ -132,8 +183,25 @@ function sendDomainError(error: unknown, requestId: string): Response {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error instanceof CatalogueValidationError || error instanceof ReportValidationError ||
-      error instanceof BusinessProvisioningError) {
+      error instanceof InventoryReorderValidationError ||
+      error instanceof SubscriptionValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError ||
+      error instanceof InventoryTransferValidationError || error instanceof InventoryCountValidationError ||
+      error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError ||
+      error instanceof ExpenseValidationError || error instanceof CustomerValidationError ||
+      error instanceof AgentValidationError || error instanceof TeamValidationError ||
+      error instanceof SetupValidationError || error instanceof SupplierPayableValidationError ||
+      error instanceof IntegrationValidationError || error instanceof BillingValidationError) {
     return Response.json({ error: error.message }, { status: 400 });
+  }
+  if (error instanceof StoreManagementConflictError || error instanceof InventoryCountConflictError ||
+      error instanceof SaleReturnConflictError || error instanceof StoreDayConflictError ||
+      error instanceof ExpenseConflictError || error instanceof CustomerConflictError ||
+      error instanceof TeamConflictError || error instanceof SupplierPayableConflictError ||
+      error instanceof IntegrationConflictError || error instanceof BillingConflictError) {
+    return Response.json({ error: error.message }, { status: 409 });
+  }
+  if (error instanceof StoreDayNotOpenError || error instanceof InsufficientCashDrawerBalanceError) {
+    return Response.json({ error: error.message }, { status: 409 });
   }
   console.error("Worker request failed", {
     requestId,
@@ -226,7 +294,7 @@ export const app = new Hono<AppEnv>();
 app.use("*", cors({
   origin: (origin, c) => getAllowedOrigins(c.env).includes(origin) ? origin : undefined,
   allowMethods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id"],
+  allowHeaders: ["Authorization", "Content-Type", "x-business-id", "x-store-id", "x-device-token"],
   exposeHeaders: ["X-Request-Id"],
   maxAge: 600
 }));
@@ -298,7 +366,7 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
-  if (c.req.path === "/health" || c.req.path === "/ready") return next();
+  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
 
   const token = readBearerToken(c.req.header("authorization"));
   if (!token) return c.json({ error: "A bearer access token is required." }, 401);
@@ -326,7 +394,7 @@ app.use("/reports/business-intelligence", businessContextMiddleware({ requireSto
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
 app.get("/health", (c) => c.json({
-  status: "ok", service: "ai-bos-api-worker", phase: "phase-2-batch-a", version: "0.1.0"
+  status: "ok", service: "ai-bos-api-worker", phase: "phase-2-batch-b", version: "0.1.0"
 }));
 
 app.get("/ready", async (c) => {
@@ -574,8 +642,437 @@ app.post("/accounting/journals/:entryId/reverse", async (c) => {
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
-// Sale returns/voids, supplier payables, store-day, expenses, transfers/counts,
-// catalogue writes, team/setup, subscription mutation and webhooks remain disabled.
+
+/* Phase 2 Batch B — remaining Fastify write domains.
+   All operations delegate to the existing audited domain services. */
+async function workerContext(c: any, requireStore = false, enforceSubscription = false) {
+  return resolveContext(
+    c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
+    { requireStore, enforceSubscription }
+  );
+}
+async function readJsonBody(c: any): Promise<any> {
+  try { return await c.req.json(); }
+  catch { throw new CatalogueValidationError("Request body must be valid JSON."); }
+}
+function isObjectBody(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function razorpayEnv(env: WorkerBindings): Record<string, string | undefined> {
+  return {
+    RAZORPAY_MODE: env.RAZORPAY_MODE,
+    RAZORPAY_KEY_ID: env.RAZORPAY_KEY_ID,
+    RAZORPAY_KEY_SECRET: env.RAZORPAY_KEY_SECRET,
+    RAZORPAY_PLAN_STARTER: env.RAZORPAY_PLAN_STARTER,
+    RAZORPAY_PLAN_GROWTH: env.RAZORPAY_PLAN_GROWTH,
+    RAZORPAY_PLAN_SCALE: env.RAZORPAY_PLAN_SCALE
+  };
+}
+
+// Workspace onboarding: authenticated but intentionally no pre-existing business context.
+app.post("/businesses", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.businessName !== "string" ||
+        typeof body.storeName !== "string" || typeof body.storeCode !== "string") {
+      return c.json({ error: "Business name, first store name and store code are required." }, 400);
+    }
+    const db = getDatabase(c.env).db;
+    const identity = c.get("identity");
+    await syncSupabaseIdentity(db, identity);
+    const workspace = await createBusinessWorkspace(db, {
+      ownerUserId: identity.id, businessName: body.businessName, storeName: body.storeName,
+      storeCode: body.storeCode, currencyCode: body.currencyCode, timeZone: body.timeZone
+    });
+    return c.json(workspace, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Catalogue and category mutations.
+app.post("/products", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.sku !== "string" || typeof body.name !== "string" ||
+        typeof body.baseUnit !== "string" || !Number.isSafeInteger(body.sellingPriceMinor) || body.sellingPriceMinor < 0) {
+      return c.json({ error: "A valid product payload with integer paise prices is required." }, 400);
+    }
+    const context = await workerContext(c);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products");
+    const product = await createProduct(getDatabase(c.env).db, context, body as any);
+    return c.json({ product }, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/products/:productId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.sku !== "string" || typeof body.name !== "string" ||
+        typeof body.baseUnit !== "string" || !Number.isSafeInteger(body.sellingPriceMinor)) {
+      return c.json({ error: "A valid product update payload is required." }, 400);
+    }
+    const product = await updateProduct(getDatabase(c.env).db, await workerContext(c), c.req.param("productId"), body as any);
+    return c.json({ product });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/products/import", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 200) {
+      return c.json({ error: "Import must contain between 1 and 200 products." }, 400);
+    }
+    for (const item of body.items) {
+      if (!isObjectBody(item) || typeof item.sku !== "string" || typeof item.name !== "string" ||
+          typeof item.baseUnit !== "string" || !Number.isSafeInteger(item.sellingPriceMinor) || item.sellingPriceMinor < 0) {
+        return c.json({ error: "Every imported product must have valid integer paise prices and required catalogue fields." }, 400);
+      }
+    }
+    const context = await workerContext(c);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length);
+    return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/product-categories", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.name !== "string") return c.json({ error: "Category name is required." }, 400);
+    return c.json({ category: await createProductCategory(getDatabase(c.env).db, await workerContext(c), body as any) }, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/product-categories/:categoryId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one category field is required." }, 400);
+    return c.json({ category: await updateProductCategory(getDatabase(c.env).db, await workerContext(c), c.req.param("categoryId"), body as any) });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Inventory planning, transfers and stock counts.
+app.put("/inventory/reorder-levels", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.productId !== "string" ||
+        !Number.isSafeInteger(body.reorderPointMicros) || body.reorderPointMicros < 0) return c.json({ error: "A valid reorder-level payload is required." }, 400);
+    return c.json({ level: await setInventoryReorderLevel(getDatabase(c.env).db, await workerContext(c, true), body as any) });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/inventory/transfers", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.productId !== "string" || typeof body.destinationStoreId !== "string" ||
+        typeof body.idempotencyKey !== "string" || !Number.isSafeInteger(body.quantityMicros) || body.quantityMicros <= 0) return c.json({ error: "A valid idempotent inventory transfer is required." }, 400);
+    const source = await workerContext(c, true);
+    const destination = await resolveBusinessContext(getDatabase(c.env).db, {
+      userId: c.get("identity").id, businessId: source.businessId, storeId: body.destinationStoreId
+    });
+    const result = await transferInventory(getDatabase(c.env).db, source, destination, body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/inventory/counts", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body)) return c.json({ error: "A valid stock-count payload is required." }, 400);
+    return c.json(await startInventoryCount(getDatabase(c.env).db, await workerContext(c, true), body.note ?? null), 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.put("/inventory/counts/:countId/items/:productId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Number.isSafeInteger(body.countedQuantityMicros) || body.countedQuantityMicros < 0) return c.json({ error: "Counted quantity must be a non-negative integer in micros." }, 400);
+    const item = await recordInventoryCountItem(getDatabase(c.env).db, await workerContext(c, true), c.req.param("countId"), c.req.param("productId"), body.countedQuantityMicros);
+    return c.json({ item });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/inventory/counts/:countId/complete", async (c) => {
+  try { return c.json(await completeInventoryCount(getDatabase(c.env).db, await workerContext(c, true), c.req.param("countId"))); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Suppliers, sales returns and voids.
+app.post("/suppliers", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.name !== "string") return c.json({ error: "Supplier name is required." }, 400);
+    return c.json({ supplier: await createSupplier(getDatabase(c.env).db, await workerContext(c), body as any) }, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/sales/:saleId/returns", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.idempotencyKey !== "string" || !Array.isArray(body.items) || !Array.isArray(body.refunds)) return c.json({ error: "A valid idempotent sale-return payload is required." }, 400);
+    const result = await createSaleReturn(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("saleId"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/sales/:saleId/void", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.idempotencyKey !== "string" || !Array.isArray(body.refunds)) return c.json({ error: "A valid idempotent sale-void payload is required." }, 400);
+    const result = await createSaleVoid(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("saleId"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Store-day operations, cash events and expenses.
+app.post("/operations/day/open", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Number.isSafeInteger(body.openingCashMinor) || body.openingCashMinor < 0 || typeof body.idempotencyKey !== "string") return c.json({ error: "Opening cash must be integer paise and an idempotency key is required." }, 400);
+    const result = await openStoreDay(getDatabase(c.env).db, await workerContext(c, true, true), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/operations/day/close", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Number.isSafeInteger(body.closingCashCountedMinor) || body.closingCashCountedMinor < 0 || typeof body.idempotencyKey !== "string") return c.json({ error: "Closing cash must be integer paise and an idempotency key is required." }, 400);
+    const result = await closeStoreDay(getDatabase(c.env).db, await workerContext(c, true, true), body as any);
+    return c.json(result);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.put("/operations/schedule", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Array.isArray(body.days) || body.days.length !== 7) return c.json({ error: "A seven-day operating schedule is required." }, 400);
+    const schedule = await setStoreOperatingSchedule(getDatabase(c.env).db, await workerContext(c, true), body.days as any);
+    return c.json({ schedule });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/operations/cash-events", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Number.isSafeInteger(body.amountMinor) || body.amountMinor <= 0 || typeof body.idempotencyKey !== "string") return c.json({ error: "Cash event amount must be positive integer paise with an idempotency key." }, 400);
+    const result = await recordCashAdjustment(getDatabase(c.env).db, await workerContext(c, true, true), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/expenses", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.category !== "string" || typeof body.description !== "string" ||
+        !Number.isSafeInteger(body.amountMinor) || body.amountMinor <= 0 || typeof body.idempotencyKey !== "string") return c.json({ error: "Expense requires a positive integer paise amount and idempotency key." }, 400);
+    const result = await createExpense(getDatabase(c.env).db, await workerContext(c, true, true), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Store management and business profile/onboarding.
+app.post("/businesses/:businessId/stores", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.code !== "string" || typeof body.name !== "string") return c.json({ error: "Store code and name are required." }, 400);
+    const context = await workerContext(c);
+    if (context.businessId !== c.req.param("businessId")) throw new BusinessAccessDeniedError();
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "stores");
+    return c.json({ store: await createStore(getDatabase(c.env).db, context, body as StoreInput) }, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/businesses/:businessId/stores/:storeId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one store field is required." }, 400);
+    const context = await workerContext(c);
+    if (context.businessId !== c.req.param("businessId")) throw new BusinessAccessDeniedError();
+    return c.json({ store: await updateStore(getDatabase(c.env).db, context, c.req.param("storeId"), body as any) });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.put("/business-profile", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one business profile field is required." }, 400);
+    return c.json({ business: await updateBusinessProfile(getDatabase(c.env).db, await workerContext(c), body as any) });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.put("/setup/steps/:stepKey", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !isObjectBody(body.payload)) return c.json({ error: "A setup step payload object is required." }, 400);
+    return c.json(await saveSetupStep(getDatabase(c.env).db, await workerContext(c), c.req.param("stepKey"), body.payload));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Customers.
+app.post("/customers", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.name !== "string" || typeof body.idempotencyKey !== "string") return c.json({ error: "Customer name and idempotency key are required." }, 400);
+    const result = await createCustomer(getDatabase(c.env).db, await workerContext(c), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/customers/:customerId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one customer field is required." }, 400);
+    const customer = await updateCustomer(getDatabase(c.env).db, await workerContext(c), c.req.param("customerId"), body as any);
+    return customer ? c.json({ customer }) : c.json({ error: "Customer not found." }, 404);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/ai/agents/run", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.from !== "string" || typeof body.to !== "string") return c.json({ error: "A date range is required." }, 400);
+    return c.json({ run: await runBusinessAgents(getDatabase(c.env).db, await workerContext(c, true, true), body as any) });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Staff / RBAC. Supabase invitation requires the separate service-role secret.
+app.post("/team/members", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
+        !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid team membership payload is required." }, 400);
+    const context = await workerContext(c);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    return c.json(await addTeamMember(getDatabase(c.env).db, context, body as any), 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/team/invitations", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
+        !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid invitation payload is required." }, 400);
+    const context = await workerContext(c);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    if (!c.env.SUPABASE_SERVICE_ROLE_KEY) return c.json({ error: "Supabase invitation service is not configured." }, 503);
+    const origin = c.req.header("origin");
+    const inviteOrigin = origin && getAllowedOrigins(c.env).includes(origin) ? origin : getAllowedOrigins(c.env)[0];
+    const redirectTo = new URL("/auth/callback?next=/continue", inviteOrigin).toString();
+    const admin = createSupabaseClient(c.env.SUPABASE_URL, c.env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    });
+    const result = await inviteTeamMember(getDatabase(c.env).db, context, body as any,
+      async (email) => {
+        const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });
+        if (error || !data.user?.id || !data.user.email) throw error ?? new Error("Supabase did not return the invited user.");
+        return { id: data.user.id, email: data.user.email };
+      });
+    return c.json(result, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.delete("/team/members/:membershipId", async (c) => {
+  try { return c.json(await removeTeamMember(getDatabase(c.env).db, await workerContext(c), c.req.param("membershipId"))); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/team/members/:membershipId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one team member field is required." }, 400);
+    return c.json(await updateTeamMember(getDatabase(c.env).db, await workerContext(c), c.req.param("membershipId"), body as any));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/team/members/:membershipId/:action", async (c) => {
+  try {
+    const action = c.req.param("action");
+    if (action !== "suspend" && action !== "reactivate") return c.json({ error: "Unsupported team member action." }, 404);
+    return c.json(await setTeamMemberStatus(getDatabase(c.env).db, await workerContext(c), c.req.param("membershipId"), action === "suspend" ? "suspended" : "active"));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Subscription and plan lifecycle. Provider checkout uses Worker env bindings.
+app.post("/saas/checkout", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !["starter", "growth", "scale"].includes(body.planCode)) return c.json({ error: "Select a valid subscription plan." }, 400);
+    return c.json(await createRazorpaySubscription(getDatabase(c.env).db, await workerContext(c), body.planCode, razorpayEnv(c.env)), 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/saas/subscription/trial", async (c) => {
+  try { return c.json(await startSubscriptionTrial(getDatabase(c.env).db, await workerContext(c)), 201); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/saas/plan-requests", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.planCode !== "string") return c.json({ error: "A plan code is required." }, 400);
+    return c.json(await requestSubscriptionPlan(getDatabase(c.env).db, await workerContext(c), body as any), 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/saas/subscription/cancel", async (c) => {
+  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c), razorpayEnv(c.env))); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/saas/subscription/reactivate", async (c) => {
+  try { return c.json(await reactivateSubscription(getDatabase(c.env).db, await workerContext(c))); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Supplier payables.
+app.post("/supplier-invoices", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.supplierId !== "string" || typeof body.invoiceNumber !== "string" ||
+        !Number.isSafeInteger(body.totalMinor) || body.totalMinor <= 0 || typeof body.idempotencyKey !== "string") return c.json({ error: "A valid supplier invoice with integer paise total and idempotency key is required." }, 400);
+    const result = await createSupplierInvoice(getDatabase(c.env).db, await workerContext(c, true, true), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/supplier-invoices/:invoiceId/payments", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Number.isSafeInteger(body.amountMinor) || body.amountMinor <= 0 ||
+        typeof body.paymentMethod !== "string" || typeof body.idempotencyKey !== "string") return c.json({ error: "A valid integer paise payment and idempotency key are required." }, 400);
+    const result = await recordSupplierInvoicePayment(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("invoiceId"), body as any);
+    return c.json(result, result.replayed ? 200 : 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Integrations and hardware management. Device heartbeat remains token-authenticated.
+app.post("/integrations/hardware/devices", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.deviceType !== "string" || typeof body.name !== "string" || typeof body.connectionMode !== "string") return c.json({ error: "A valid hardware device payload is required." }, 400);
+    return c.json(await registerHardwareDevice(getDatabase(c.env).db, await workerContext(c, true), body as any), 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/integrations/hardware/devices/:deviceId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !["active", "disabled", "retired"].includes(body.status)) return c.json({ error: "A valid hardware device status is required." }, 400);
+    return c.json(await updateHardwareDevice(getDatabase(c.env).db, await workerContext(c, true), c.req.param("deviceId"), body as any));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/integrations/hardware/devices/:deviceId/heartbeat", async (c) => {
+  try { return c.json(await recordHardwareHeartbeat(getDatabase(c.env).db, c.req.param("deviceId"), c.req.header("x-device-token") ?? "")); }
+  catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.post("/integrations/connections", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || typeof body.providerKey !== "string" || typeof body.category !== "string" || typeof body.displayName !== "string") return c.json({ error: "A valid integration connection payload is required." }, 400);
+    return c.json({ connection: await createIntegrationConnection(getDatabase(c.env).db, await workerContext(c), body as any) }, 201);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+app.patch("/integrations/connections/:connectionId", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !["configuration_required", "disabled"].includes(body.status)) return c.json({ error: "A valid integration connection update is required." }, 400);
+    return c.json(await updateIntegrationConnection(getDatabase(c.env).db, await workerContext(c), c.req.param("connectionId"), body as any));
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
+// Razorpay callback: verify the exact raw bytes before parsing JSON. Mock mode verifies
+// a test HMAC only and never mutates subscription or payment records.
+app.post("/webhooks/razorpay", async (c) => {
+  try {
+    const rawBytes = await c.req.arrayBuffer();
+    if (rawBytes.byteLength === 0) return c.json({ error: "Webhook raw body is required." }, 400);
+    const rawBody = Buffer.from(rawBytes);
+    const signature = c.req.header("x-razorpay-signature");
+    const eventId = c.req.header("x-razorpay-event-id");
+    if (c.env.RAZORPAY_WEBHOOK_TEST_MODE === "true") {
+      if (c.env.APP_ENV === "production") return c.json({ error: "Webhook test mode is forbidden in production." }, 503);
+      const testSecret = c.env.RAZORPAY_WEBHOOK_TEST_SECRET;
+      if (!testSecret || !signature || !verifyRazorpayWebhookSignature(rawBody, signature, testSecret)) {
+        return c.json({ error: "Invalid test webhook signature." }, 400);
+      }
+      return c.json({ received: true, verified: true, mock: true, eventId: eventId ?? null });
+    }
+    if (!c.env.RAZORPAY_WEBHOOK_SECRET) return c.json({ error: "Webhook verification secret is not configured." }, 503);
+    const result = await processRazorpayWebhook(getDatabase(c.env).db, { rawBody, signature, eventId }, c.env.RAZORPAY_WEBHOOK_SECRET);
+    return c.json(result);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
 app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
   : c.json({ error: "This endpoint is not enabled in the current Worker migration batch." }, 501));

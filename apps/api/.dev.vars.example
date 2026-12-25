@@ -3,3 +3,14 @@ TURSO_DATABASE_URL=libsql://your-database.turso.io
 TURSO_AUTH_TOKEN=replace-with-a-local-development-token
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=replace-with-your-supabase-anon-key
+SUPABASE_SERVICE_ROLE_KEY=replace-with-server-only-invitation-key
+RAZORPAY_MODE=test
+RAZORPAY_KEY_ID=rzp_test_replace_me
+RAZORPAY_KEY_SECRET=replace-with-test-key-secret
+RAZORPAY_PLAN_STARTER=plan_replace_starter
+RAZORPAY_PLAN_GROWTH=plan_replace_growth
+RAZORPAY_PLAN_SCALE=plan_replace_scale
+RAZORPAY_WEBHOOK_SECRET=replace-with-webhook-secret
+# For local signature-only testing; never enable in production.
+RAZORPAY_WEBHOOK_TEST_MODE=true
+RAZORPAY_WEBHOOK_TEST_SECRET=local-only-test-secret

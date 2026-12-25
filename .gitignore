@@ -15,3 +15,8 @@ coverage
 *.db-*
 *.sqlite
 *.sqlite-*
+
+# Cloudflare Wrangler local secrets (keep the example template tracked)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

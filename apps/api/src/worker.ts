@@ -38,7 +38,7 @@ import {
   createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
   findProductByBarcode
 } from "./modules/inventory/inventory.service.js";
-import { setInventoryReorderLevel } from "./modules/inventory/inventory-reorder.service.js";
+import { setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";
 import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
 import {
   startInventoryCount, recordInventoryCountItem, completeInventoryCount,
@@ -183,6 +183,7 @@ function sendDomainError(error: unknown, requestId: string): Response {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error instanceof CatalogueValidationError || error instanceof ReportValidationError ||
+      error instanceof InventoryReorderValidationError ||
       error instanceof SubscriptionValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError ||
       error instanceof InventoryTransferValidationError || error instanceof InventoryCountValidationError ||
       error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError ||

@@ -17,28 +17,28 @@ function requireBillingOwner(context: any) {
     throw new BusinessAccessDeniedError("Only a business owner or administrator can manage subscription billing.");
   }
 }
-function requiredEnv(name: string) {
-  const value = process.env[name]?.trim();
+function requiredEnv(name: string, env: Record<string, string | undefined> = process.env) {
+  const value = env[name]?.trim();
   if (!value) throw new BillingConflictError(`${name} is not configured on the API server.`);
   return value;
 }
-function razorpayCredentials() {
-  const mode = process.env.RAZORPAY_MODE ?? "test";
+function razorpayCredentials(env: Record<string, string | undefined> = process.env) {
+  const mode = env.RAZORPAY_MODE ?? "test";
   if (mode !== "test" && mode !== "live") throw new BillingConflictError("RAZORPAY_MODE must be test or live.");
-  const keyId = requiredEnv("RAZORPAY_KEY_ID");
-  const keySecret = requiredEnv("RAZORPAY_KEY_SECRET");
+  const keyId = requiredEnv("RAZORPAY_KEY_ID", env);
+  const keySecret = requiredEnv("RAZORPAY_KEY_SECRET", env);
   if (mode === "live" && keyId.startsWith("rzp_test_")) throw new BillingConflictError("Test API keys cannot be used in live mode.");
   if (mode === "test" && !keyId.startsWith("rzp_test_")) throw new BillingConflictError("Live API keys cannot be used in test mode.");
   return { mode, keyId, keySecret };
 }
-function providerPlanEnv(code: string) {
+function providerPlanEnv(code: string, env: Record<string, string | undefined> = process.env) {
   const name = code === "starter" ? "RAZORPAY_PLAN_STARTER" : code === "growth" ? "RAZORPAY_PLAN_GROWTH" : "RAZORPAY_PLAN_SCALE";
-  const value = requiredEnv(name);
+  const value = requiredEnv(name, env);
   if (!/^plan_[A-Za-z0-9]+$/.test(value)) throw new BillingConflictError(`${name} must contain a valid Razorpay Plan ID.`);
   return value;
 }
-async function razorpayRequest(path: string, method: "GET" | "POST", body?: Record<string, unknown>) {
-  const { keyId, keySecret } = razorpayCredentials();
+async function razorpayRequest(path: string, method: "GET" | "POST", body?: Record<string, unknown>, env: Record<string, string | undefined> = process.env) {
+  const { keyId, keySecret } = razorpayCredentials(env);
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
   const response = await fetch(`https://api.razorpay.com/v1${path}`, {
     method, headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
@@ -51,16 +51,16 @@ async function razorpayRequest(path: string, method: "GET" | "POST", body?: Reco
   }
   return payload;
 }
-export async function createRazorpaySubscription(db: any, context: any, planCode: string) {
+export async function createRazorpaySubscription(db: any, context: any, planCode: string, env: Record<string, string | undefined> = process.env) {
   requireBillingOwner(context);
   if (!["starter", "growth", "scale"].includes(planCode)) throw new BillingValidationError("Select a valid subscription plan.");
-  const { keyId, mode } = razorpayCredentials();
-  const providerPlanId = providerPlanEnv(planCode);
+  const { keyId, mode } = razorpayCredentials(env);
+  const providerPlanId = providerPlanEnv(planCode, env);
   const [plan] = await db.select().from(saasPlans).where(and(eq(saasPlans.code, planCode), eq(saasPlans.isActive, true))).limit(1);
   if (!plan) throw new BillingValidationError("The selected plan is unavailable.");
   const expectedAmount = plan.billingInterval === "yearly" ? plan.annualPriceMinor : plan.monthlyPriceMinor;
   if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0) throw new BillingConflictError("The local plan price is not configured for this billing interval.");
-  const providerPlan = await razorpayRequest(`/plans/${providerPlanId}`, "GET");
+  const providerPlan = await razorpayRequest(`/plans/${providerPlanId}`, "GET", undefined, env);
   const expectedPeriod = plan.billingInterval === "yearly" ? "yearly" : "monthly";
   if (Number(providerPlan.item?.amount) !== expectedAmount ||
       providerPlan.item?.currency !== plan.currencyCode ||
@@ -107,7 +107,7 @@ export async function createRazorpaySubscription(db: any, context: any, planCode
       local_subscription_id: subscription.id,
       plan_code: planCode
     }
-    });
+    }, env);
   } catch (error) {
     await db.update(businessSubscriptions).set({
       provider: null, providerPlanCode: null, providerStatus: null, updatedAt: new Date()
@@ -160,8 +160,8 @@ function addMonths(date: Date, months: number) {
 }
 export async function processRazorpayWebhook(db: any, input: {
   rawBody: Buffer; signature: string | undefined; eventId: string | undefined;
-}) {
-  const secret = requiredEnv("RAZORPAY_WEBHOOK_SECRET");
+}, webhookSecretOverride?: string) {
+  const secret = webhookSecretOverride?.trim() || requiredEnv("RAZORPAY_WEBHOOK_SECRET");
   if (!input.signature || !verifyRazorpayWebhookSignature(input.rawBody, input.signature, secret)) {
     throw new BillingValidationError("Invalid Razorpay webhook signature.");
   }

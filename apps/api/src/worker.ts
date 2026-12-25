@@ -87,13 +87,14 @@ async function verifyAccessToken(env: WorkerBindings, token: string): Promise<Ve
   const email = user?.email;
   if (error || typeof userId !== "string" || typeof email !== "string") return null;
 
-  const verifiedAt = user.email_confirmed_at ?? user.confirmed_at ?? null;
+  const verifiedAt = user?.email_confirmed_at ?? user?.confirmed_at ?? null;
+  const metadata = user?.user_metadata;
   return {
     id: userId,
     email,
     displayName:
-      (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
-      (typeof user.user_metadata?.name === "string" && user.user_metadata.name) ||
+      (typeof metadata?.full_name === "string" && metadata.full_name) ||
+      (typeof metadata?.name === "string" && metadata.name) ||
       email,
     emailVerifiedAt: verifiedAt ? new Date(verifiedAt) : null
   };

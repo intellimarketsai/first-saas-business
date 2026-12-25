@@ -36,8 +36,9 @@ import {
 } from "./modules/business/business.service.js";
 import {
   createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
-  setInventoryReorderLevel, findProductByBarcode
+  findProductByBarcode
 } from "./modules/inventory/inventory.service.js";
+import { setInventoryReorderLevel } from "./modules/inventory/inventory-reorder.service.js";
 import { transferInventory, InventoryTransferValidationError } from "./modules/inventory/inventory-transfer.service.js";
 import {
   startInventoryCount, recordInventoryCountItem, completeInventoryCount,
@@ -678,7 +679,7 @@ app.post("/businesses", async (c) => {
     const db = getDatabase(c.env).db;
     const identity = c.get("identity");
     await syncSupabaseIdentity(db, identity);
-    const workspace = await createBusinessWorkspace(db, { ownerUserId: identity.id, ...body });
+    const workspace = await createBusinessWorkspace(db, {\n      ownerUserId: identity.id, businessName: body.businessName, storeName: body.storeName,\n      storeCode: body.storeCode, currencyCode: body.currencyCode, timeZone: body.timeZone\n    });
     return c.json(workspace, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -936,7 +937,7 @@ app.post("/team/invitations", async (c) => {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     });
     const result = await inviteTeamMember(getDatabase(c.env).db, context, body as any,
-      async (email) => admin.auth.admin.inviteUserByEmail(email, { redirectTo }));
+      async (email) => {\n        const { data, error } = await admin.auth.admin.inviteUserByEmail(email, { redirectTo });\n        if (error || !data.user?.id || !data.user.email) throw error ?? new Error("Supabase did not return the invited user.");\n        return { id: data.user.id, email: data.user.email };\n      });
     return c.json(result, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });

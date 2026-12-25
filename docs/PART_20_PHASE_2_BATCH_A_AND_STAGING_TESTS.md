@@ -38,7 +38,7 @@ The Worker calls these same service functions; it does not duplicate their finan
 - `POST /accounting/journals`
 - `POST /accounting/journals/:entryId/reverse`
 
-This is a first safe batch, not the full Phase 2 migration. Sale returns/voids, supplier invoices/payments, store-day operations, expenses, catalogue writes, transfers/counts, staff/setup, SaaS billing and webhooks remain disabled on the Worker until separate audits and batches.
+Batch A is now complemented by Phase 2 Batch B. The remaining Fastify write handlers—including sale returns/voids, supplier invoices/payments, store-day operations, expenses, catalogue writes, transfers/counts, staff/setup, SaaS billing, integrations and Razorpay webhooks—are migrated in `docs/PART_20_PHASE_2_BATCH_B_WRITE_MIGRATION.md`. All Fastify write handlers are represented in the Worker; 29 read-only GET handlers remain.
 
 ## 3. Cloudflare rate limiting
 

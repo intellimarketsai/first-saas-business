@@ -80,12 +80,12 @@ The smoke test does not claim a live Supabase or Turso connection; those require
 
 ## 6. Phase 1 exit gates / blockers
 
-- [ ] Typecheck, build and existing API/database tests pass.
-- [ ] Wrangler dry-run and workerd smoke test pass in CI.
+- [x] Typecheck, build and existing API/database tests pass (GitHub Actions CI).
+- [x] Wrangler dry-run and workerd smoke test pass in CI.
 - [ ] Test with a disposable Turso database and validate Worker HTTP driver + Drizzle reads.
 - [ ] Test a valid, expired, forged and unverified Supabase token against a staging Supabase project.
 - [ ] Test cross-business and selected-store access denials against fixtures.
 - [ ] Configure exact frontend CORS origins and shared rate controls before staging traffic.
-- [ ] Keep Fastify as the production API and rollback target.
+- [x] Keep Fastify as the production API and rollback target.
 
 No production deployment, traffic cutover, POS write migration, Razorpay webhook migration, or production secret configuration is performed in Phase 1.

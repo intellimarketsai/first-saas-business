@@ -145,25 +145,36 @@ async function resolveContext(
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
-    const trialExpired = subscription?.status === "trialing" &&
-      Boolean(subscription.trialEndsAt && subscription.trialEndsAt <= now);
-    const graceExpired = subscription?.status === "past_due" &&
-      Boolean(subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt <= now);
-    const canceledAtPeriodEnd = subscription?.status === "active" &&
-      Boolean(subscription.cancelAtPeriodEnd && subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now);
-    const inGrace = subscription?.status === "past_due" &&
-      Boolean(subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > now);
-
-    if (trialExpired) {
-      throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+    if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
+      const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
+        ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
+      await database.db.update(businessSubscriptions).set({
+        ...(hasMandate ? {} : { planId: "plan_starter" }),
+        status: hasMandate ? "past_due" : "expired",
+        currentPeriodStart: hasMandate ? subscription.currentPeriodStart : null,
+        currentPeriodEnd: hasMandate ? subscription.trialEndsAt : null,
+        gracePeriodEndsAt: hasMandate ? new Date(now.getTime() + 3 * 86400000) : null,
+        cancelAtPeriodEnd: false, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
+      if (!hasMandate) {
+        throw new SubscriptionConflictError("The Growth trial has ended. Activate a paid plan to continue using business operations.");
+      }
     }
-    if (graceExpired) {
+    if (subscription?.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt <= now) {
+      await database.db.update(businessSubscriptions).set({
+        status: "expired", gracePeriodEndsAt: null, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
       throw new SubscriptionConflictError("The payment grace period has ended. Update your payment mandate to restore business operations.");
     }
-    if (canceledAtPeriodEnd) {
+    if (subscription?.status === "active" && subscription.cancelAtPeriodEnd &&
+        subscription.currentPeriodEnd && subscription.currentPeriodEnd <= now) {
+      await database.db.update(businessSubscriptions).set({
+        status: "canceled", canceledAt: now, updatedAt: now
+      }).where(eq(businessSubscriptions.id, subscription.id));
       throw new SubscriptionConflictError("The subscription has ended. Activate a paid plan to continue using business operations.");
     }
-    if (!subscription || (!["active", "trialing"].includes(subscription.status) && !inGrace)) {
+    if (!subscription || (!["active", "trialing"].includes(subscription.status) &&
+        !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > now))) {
       throw new SubscriptionConflictError("An active subscription is required. Start the Growth trial or request paid plan activation.");
     }
   }

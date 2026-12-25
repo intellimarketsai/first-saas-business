@@ -1045,9 +1045,9 @@ app.patch("/integrations/connections/:connectionId", async (c) => {
 // a test HMAC only and never mutates subscription or payment records.
 app.post("/webhooks/razorpay", async (c) => {
   try {
-    const rawText = await c.req.text();
-    if (!rawText) return c.json({ error: "Webhook raw body is required." }, 400);
-    const rawBody = Buffer.from(rawText, "utf8");
+    const rawBytes = await c.req.arrayBuffer();
+    if (rawBytes.byteLength === 0) return c.json({ error: "Webhook raw body is required." }, 400);
+    const rawBody = Buffer.from(rawBytes);
     const signature = c.req.header("x-razorpay-signature");
     const eventId = c.req.header("x-razorpay-event-id");
     if (c.env.RAZORPAY_WEBHOOK_TEST_MODE === "true") {

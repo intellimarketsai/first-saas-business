@@ -47,7 +47,7 @@ The Worker supports:
 - `RATE_LIMIT_MODE=cloudflare`: uses the Cloudflare `API_LIMITER` Rate Limiting binding; missing binding or binding errors fail closed with HTTP 503.
 - `RATE_LIMIT_MODE=off`: development-only; production rejects it.
 
-The committed Wrangler config includes a sample binding namespace ID `1001`, with 120 requests per 60-second window. Before production, replace the sample namespace ID with the real Cloudflare Rate Limiting namespace ID and set `RATE_LIMIT_MODE=cloudflare` in the production Worker environment. Do not deploy production with mock mode. The middleware groups traffic by source IP and route family; Cloudflare's edge binding is the shared enforcement mechanism, not the process-local mock.
+The committed Wrangler config includes a sample binding namespace ID `1001`, with 120 requests per 60-second window. Before production, replace the sample namespace ID with the real Cloudflare Rate Limiting namespace ID and set `RATE_LIMIT_MODE=cloudflare` in the production Worker environment. Do not deploy production with mock mode. The middleware hashes the bearer authorization value and route family for authenticated requests, with source-IP fallback for anonymous traffic. Cloudflare's limiter is approximate and counted per Cloudflare location; it is not a strict global quota. The process-local mock is not a production control.
 
 ## 4. One-command staging checks
 

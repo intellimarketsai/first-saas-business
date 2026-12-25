@@ -285,7 +285,7 @@ app.get("/businesses", async (c) => {
     await syncSupabaseIdentity(db, identity);
     return c.json({ businesses: await listBusinessesForUser(db, identity.id) });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -300,7 +300,7 @@ app.get("/businesses/:businessId/stores", async (c) => {
       })
     });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -318,7 +318,7 @@ app.get("/businesses/:businessId/stores/manage", async (c) => {
     );
     return c.json({ stores });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -326,7 +326,7 @@ app.get("/business-context", async (c) => {
   try {
     return c.json({ context: c.get("businessContext") });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -341,7 +341,7 @@ app.get("/products", async (c) => {
     });
     return c.json({ products });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -353,7 +353,7 @@ app.get("/product-categories", async (c) => {
     );
     return c.json({ categories });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -363,7 +363,7 @@ app.get("/inventory/balances", async (c) => {
     const balances = await getInventoryBalances(getDatabase(c.env).db, context, c.req.query("productId"));
     return c.json({ balances });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -372,7 +372,7 @@ app.get("/inventory/low-stock", async (c) => {
     const context = c.get("businessContext");
     return c.json({ products: await listLowStockProducts(getDatabase(c.env).db, context) });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -381,7 +381,7 @@ app.get("/inventory/movements", async (c) => {
     const context = c.get("businessContext");
     return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -399,7 +399,7 @@ app.get("/reports/business-intelligence", async (c) => {
     });
     return c.json({ report });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -409,7 +409,7 @@ app.get("/reports/daily-summary", async (c) => {
     const summary = await getDailySummary(getDatabase(c.env).db, context, c.req.query("date"));
     return c.json({ summary });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 
@@ -418,6 +418,6 @@ app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
   : c.json({ error: "This endpoint is not enabled in Worker Phase 1." }, 501));
 
-app.onError((error, c) => sendDomainError(error, c.get("X-Request-Id") ?? "unknown"));
+app.onError((error, c) => sendDomainError(error, c.get("requestId")));
 
 export default app;

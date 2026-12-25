@@ -1,6 +1,6 @@
 import { createClient } from "@libsql/client/web";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { and, eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -36,11 +36,11 @@ export type WorkerBindings = {
 };
 
 type WorkerDatabase = {
-  db: ReturnType<typeof drizzle<typeof schema>>;
+  db: any;
 };
 
 type WorkerVariables = {
-  identity: VerifiedIdentity;
+  identity: VerifiedIdentity;\n  requestId: string;
 };
 
 type AppEnv = { Bindings: WorkerBindings; Variables: WorkerVariables };
@@ -223,7 +223,7 @@ app.get("/health", (c) => c.json({
 
 app.get("/ready", async (c) => {
   try {
-    await getDatabase(c.env).db.run((await import("drizzle-orm")).sql`SELECT 1`);
+    await getDatabase(c.env).db.run(sql`SELECT 1`);
     return c.json({ status: "ready", database: "reachable" });
   } catch {
     return c.json({ status: "not_ready", database: "unavailable" }, 503);
@@ -235,7 +235,7 @@ app.get("/auth/me", async (c) => {
     const profile = await syncSupabaseIdentity(getDatabase(c.env).db, c.get("identity"));
     return c.json({ user: profile });
   } catch (error) {
-    return sendDomainError(error, c.get("X-Request-Id") ?? "unknown");
+    return sendDomainError(error, c.get("requestId"));
   }
 });
 

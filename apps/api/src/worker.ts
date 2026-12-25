@@ -1,7 +1,6 @@
 import { createClient } from "@libsql/client/web";
 
 import { listInventoryCounts, getInventoryCount } from "./modules/inventory/inventory-count.service.js";
-import { findProductByBarcode } from "./modules/inventory/inventory.service.js";
 import { listSales, getSale } from "./modules/sales/sales.service.js";
 import { listSaleReturns } from "./modules/sales/sales-return.service.js";
 import { listSuppliers, listGoodsReceipts, getGoodsReceipt } from "./modules/purchasing/purchasing.service.js";
@@ -768,7 +767,7 @@ app.put("/inventory/reorder-levels", async (c) => {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.productId !== "string" ||
         !Number.isSafeInteger(body.reorderPointMicros) || body.reorderPointMicros < 0) return c.json({ error: "A valid reorder-level payload is required." }, 400);
-    return c.json({ level: await setInventoryReorderLevel(getDatabase(c.env).db, await workerContext(c, true), body as any) });
+    return c.json({ level: await setInventoryReorderLevel(getDatabase(c.env).db, await workerContext(c, true, true), body as any) });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/inventory/transfers", async (c) => {
@@ -776,7 +775,7 @@ app.post("/inventory/transfers", async (c) => {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.productId !== "string" || typeof body.destinationStoreId !== "string" ||
         typeof body.idempotencyKey !== "string" || !Number.isSafeInteger(body.quantityMicros) || body.quantityMicros <= 0) return c.json({ error: "A valid idempotent inventory transfer is required." }, 400);
-    const source = await workerContext(c, true);
+    const source = await workerContext(c, true, true);
     const destination = await resolveBusinessContext(getDatabase(c.env).db, {
       userId: c.get("identity").id, businessId: source.businessId, storeId: body.destinationStoreId
     });
@@ -788,19 +787,19 @@ app.post("/inventory/counts", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body)) return c.json({ error: "A valid stock-count payload is required." }, 400);
-    return c.json(await startInventoryCount(getDatabase(c.env).db, await workerContext(c, true), body.note ?? null), 201);
+    return c.json(await startInventoryCount(getDatabase(c.env).db, await workerContext(c, true, true), body.note ?? null), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.put("/inventory/counts/:countId/items/:productId", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !Number.isSafeInteger(body.countedQuantityMicros) || body.countedQuantityMicros < 0) return c.json({ error: "Counted quantity must be a non-negative integer in micros." }, 400);
-    const item = await recordInventoryCountItem(getDatabase(c.env).db, await workerContext(c, true), c.req.param("countId"), c.req.param("productId"), body.countedQuantityMicros);
+    const item = await recordInventoryCountItem(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("countId"), c.req.param("productId"), body.countedQuantityMicros);
     return c.json({ item });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/inventory/counts/:countId/complete", async (c) => {
-  try { return c.json(await completeInventoryCount(getDatabase(c.env).db, await workerContext(c, true), c.req.param("countId"))); }
+  try { return c.json(await completeInventoryCount(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("countId"))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -850,7 +849,7 @@ app.put("/operations/schedule", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !Array.isArray(body.days) || body.days.length !== 7) return c.json({ error: "A seven-day operating schedule is required." }, 400);
-    const schedule = await setStoreOperatingSchedule(getDatabase(c.env).db, await workerContext(c, true), body.days as any);
+    const schedule = await setStoreOperatingSchedule(getDatabase(c.env).db, await workerContext(c, true, true), body.days as any);
     return c.json({ schedule });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -1038,14 +1037,14 @@ app.post("/integrations/hardware/devices", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.deviceType !== "string" || typeof body.name !== "string" || typeof body.connectionMode !== "string") return c.json({ error: "A valid hardware device payload is required." }, 400);
-    return c.json(await registerHardwareDevice(getDatabase(c.env).db, await workerContext(c, true), body as any), 201);
+    return c.json(await registerHardwareDevice(getDatabase(c.env).db, await workerContext(c, true, true), body as any), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.patch("/integrations/hardware/devices/:deviceId", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !["active", "disabled", "retired"].includes(body.status)) return c.json({ error: "A valid hardware device status is required." }, 400);
-    return c.json(await updateHardwareDevice(getDatabase(c.env).db, await workerContext(c, true), c.req.param("deviceId"), body as any));
+    return c.json(await updateHardwareDevice(getDatabase(c.env).db, await workerContext(c, true, true), c.req.param("deviceId"), body as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/integrations/hardware/devices/:deviceId/heartbeat", async (c) => {
@@ -1094,11 +1093,11 @@ app.post("/webhooks/razorpay", async (c) => {
 /* Phase 3 — remaining Fastify read handlers. These handlers call the same
    domain services and resolve tenant context on every request. */
 app.get("/inventory/counts", async (c) => {
-  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ counts: await listInventoryCounts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ counts: await listInventoryCounts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/inventory/counts/:countId", async (c) => {
-  try { const ctx = await workerContext(c, true); const result = await getInventoryCount(getDatabase(c.env).db, ctx, c.req.param("countId")); return result ? c.json(result) : c.json({ error: "Stock count not found." }, 404); }
+  try { const ctx = await workerContext(c, true, true); const result = await getInventoryCount(getDatabase(c.env).db, ctx, c.req.param("countId")); return result ? c.json(result) : c.json({ error: "Stock count not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/products/by-barcode/:barcode", async (c) => {
@@ -1106,11 +1105,11 @@ app.get("/products/by-barcode/:barcode", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales", async (c) => {
-  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ sales: await listSales(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ sales: await listSales(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales/:saleId", async (c) => {
-  try { const ctx = await workerContext(c, true); const result = await getSale(getDatabase(c.env).db, ctx, c.req.param("saleId")); return result ? c.json(result) : c.json({ error: "Sale not found." }, 404); }
+  try { const ctx = await workerContext(c, true, true); const result = await getSale(getDatabase(c.env).db, ctx, c.req.param("saleId")); return result ? c.json(result) : c.json({ error: "Sale not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/suppliers", async (c) => {
@@ -1118,27 +1117,27 @@ app.get("/suppliers", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/receipts", async (c) => {
-  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ receipts: await listGoodsReceipts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ receipts: await listGoodsReceipts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/receipts/:receiptId", async (c) => {
-  try { const ctx = await workerContext(c, true); const result = await getGoodsReceipt(getDatabase(c.env).db, ctx, c.req.param("receiptId")); return result ? c.json(result) : c.json({ error: "Goods receipt not found." }, 404); }
+  try { const ctx = await workerContext(c, true, true); const result = await getGoodsReceipt(getDatabase(c.env).db, ctx, c.req.param("receiptId")); return result ? c.json(result) : c.json({ error: "Goods receipt not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales/:saleId/returns", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ returns: await listSaleReturns(getDatabase(c.env).db, ctx, c.req.param("saleId")) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ returns: await listSaleReturns(getDatabase(c.env).db, ctx, c.req.param("saleId")) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/operations/day/current", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ currentDay: await getCurrentStoreDay(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ currentDay: await getCurrentStoreDay(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/operations/schedule", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ schedule: await getStoreOperatingSchedule(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ schedule: await getStoreOperatingSchedule(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/expenses", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ expenses: await listExpenses(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ expenses: await listExpenses(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/customers", async (c) => {
@@ -1170,39 +1169,39 @@ app.get("/setup/readiness", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/supplier-invoices", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ invoices: await listSupplierInvoices(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ invoices: await listSupplierInvoices(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/orders", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/accounts", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ accounts: await listLedgerAccounts(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ accounts: await listLedgerAccounts(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/journals", async (c) => {
-  try { const ctx = await workerContext(c, true); const limit = c.req.query("limit"); return c.json({ entries: await listJournalEntries(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ entries: await listJournalEntries(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/trial-balance", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json(await getTrialBalance(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  try { const ctx = await workerContext(c, true, true); return c.json(await getTrialBalance(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/profit-and-loss", async (c) => {
-  try { const ctx = await workerContext(c, true); const today = new Date().toISOString().slice(0,10); return c.json(await getProfitAndLoss(getDatabase(c.env).db, ctx, c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  try { const ctx = await workerContext(c, true, true); const today = new Date().toISOString().slice(0,10); return c.json(await getProfitAndLoss(getDatabase(c.env).db, ctx, c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/balance-sheet", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json(await getBalanceSheet(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  try { const ctx = await workerContext(c, true, true); return c.json(await getBalanceSheet(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/general-ledger", async (c) => {
-  try { const ctx = await workerContext(c, true); const today = new Date().toISOString().slice(0,10); return c.json(await getGeneralLedger(getDatabase(c.env).db, ctx, c.req.query("accountCode") ?? "", c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  try { const ctx = await workerContext(c, true, true); const today = new Date().toISOString().slice(0,10); return c.json(await getGeneralLedger(getDatabase(c.env).db, ctx, c.req.query("accountCode") ?? "", c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/integrations/hardware/devices", async (c) => {
-  try { const ctx = await workerContext(c, true); return c.json({ devices: await listHardwareDevices(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); return c.json({ devices: await listHardwareDevices(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/integrations/connections", async (c) => {

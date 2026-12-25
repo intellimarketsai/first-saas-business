@@ -481,6 +481,7 @@ app.get("/reports/daily-summary", async (c) => {
 
 // Phase 2 Batch A: transactional writes reuse the existing domain services.
 app.use("/sales", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/purchasing/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/accounting/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
@@ -574,7 +575,7 @@ app.post("/accounting/journals/:entryId/reverse", async (c) => {
 // catalogue writes, team/setup, subscription mutation and webhooks remain disabled.
 app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
-  : c.json({ error: "This endpoint is not enabled in Worker Phase 1." }, 501));
+  : c.json({ error: "This endpoint is not enabled in the current Worker migration batch." }, 501));
 
 app.onError((error, c) => sendDomainError(error, c.get("requestId") as string));
 

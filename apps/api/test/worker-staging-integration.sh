@@ -9,7 +9,7 @@ if [[ -f ".staging.env" ]]; then
   set +a
 fi
 
-required=(API_BASE_URL SUPABASE_ACCESS_TOKEN BUSINESS_ID STORE_ID OTHER_BUSINESS_ID OTHER_STORE_ID)
+required=(API_BASE_URL SUPABASE_ACCESS_TOKEN BUSINESS_ID STORE_ID OTHER_BUSINESS_ID OTHER_STORE_ID OTHER_BUSINESS_STORE_ID)
 for name in "${required[@]}"; do
   if [[ -z "${!name:-}" ]]; then
     echo "Missing required setting: $name (copy .staging.env.example to .staging.env)"
@@ -48,6 +48,7 @@ request 2xx "product catalogue read" "/products" -H "$AUTH" -H "$BUSINESS" -H "$
 request 2xx "inventory balances read" "/inventory/balances" -H "$AUTH" -H "$BUSINESS" -H "$STORE"
 request 2xx "daily report read" "/reports/daily-summary" -H "$AUTH" -H "$BUSINESS" -H "$STORE"
 request 401 "missing bearer rejected" "/products" -H "$BUSINESS" -H "$STORE"
-request denied "cross-business isolation" "/business-context" -H "$AUTH" -H "X-Business-Id: $OTHER_BUSINESS_ID" -H "X-Store-Id: $OTHER_STORE_ID"
+request denied "cross-store isolation" "/business-context" -H "$AUTH" -H "$BUSINESS" -H "X-Store-Id: $OTHER_STORE_ID"
+request denied "cross-business isolation" "/business-context" -H "$AUTH" -H "X-Business-Id: $OTHER_BUSINESS_ID" -H "X-Store-Id: $OTHER_BUSINESS_STORE_ID"
 
 echo "All read-only staging integration checks passed."

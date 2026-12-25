@@ -40,7 +40,8 @@ type WorkerDatabase = {
 };
 
 type WorkerVariables = {
-  identity: VerifiedIdentity;\n  requestId: string;
+  identity: VerifiedIdentity;
+  requestId: string;
 };
 
 type AppEnv = { Bindings: WorkerBindings; Variables: WorkerVariables };
@@ -193,6 +194,7 @@ app.use("*", cors({
 
 app.use("*", async (c, next) => {
   const requestId = crypto.randomUUID();
+  c.set("requestId", requestId);
   c.header("X-Request-Id", requestId);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");

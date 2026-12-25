@@ -37,6 +37,6 @@ test("Razorpay webhook test mode is forbidden in production", async () => {
     method: "POST",
     headers: { "content-type": "application/json", "x-razorpay-signature": signature },
     body
-  }, { ...env, APP_ENV: "production" });
+  }, { ...env, APP_ENV: "production", RATE_LIMIT_MODE: "cloudflare", API_LIMITER: { limit: async () => ({ success: true }) } });
   assert.equal(response.status, 503);
 });

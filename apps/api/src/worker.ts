@@ -300,7 +300,7 @@ app.use("*", cors({
 const mockRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 async function rateLimitMiddleware(c: any, next: () => Promise<void>) {
-  if (c.req.path === "/health" || c.req.path === "/ready") return next();
+  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay") return next();
   const mode = c.env.RATE_LIMIT_MODE ?? (c.env.APP_ENV === "production" ? "cloudflare" : "mock");
   if (mode === "off") {
     if (c.env.APP_ENV === "production") return c.json({ error: "Rate limiting cannot be disabled in production." }, 503);

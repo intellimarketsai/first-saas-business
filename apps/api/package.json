@@ -14,7 +14,8 @@
     "db:studio": "drizzle-kit studio",
     "worker:dev": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "worker:dry-run": "wrangler deploy --dry-run",
-    "worker:smoke": "bash test/worker-workerd-smoke.sh"
+    "worker:smoke": "bash test/worker-workerd-smoke.sh",
+    "worker:staging:test": "bash test/worker-staging-integration.sh"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",

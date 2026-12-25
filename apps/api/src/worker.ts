@@ -58,7 +58,7 @@ import {
   addTeamMember, inviteTeamMember, updateTeamMember, removeTeamMember, setTeamMemberStatus,
   TeamConflictError, TeamValidationError
 } from "./modules/team/team.service.js";
-import { assertPlanCapacity, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription } from "./modules/saas/subscription.service.js";
+import { assertPlanCapacity, startSubscriptionTrial, requestSubscriptionPlan, cancelSubscriptionAtPeriodEnd, reactivateSubscription, SubscriptionValidationError } from "./modules/saas/subscription.service.js";
 import { updateBusinessProfile, saveSetupStep, SetupValidationError } from "./modules/setup/setup.service.js";
 import {
   createSupplierInvoice, recordSupplierInvoicePayment, SupplierPayableConflictError, SupplierPayableValidationError
@@ -182,7 +182,7 @@ function sendDomainError(error: unknown, requestId: string): Response {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error instanceof CatalogueValidationError || error instanceof ReportValidationError ||
-      error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError ||
+      error instanceof SubscriptionValidationError || error instanceof BusinessProvisioningError || error instanceof StoreManagementValidationError ||
       error instanceof InventoryTransferValidationError || error instanceof InventoryCountValidationError ||
       error instanceof SaleReturnValidationError || error instanceof StoreDayValidationError ||
       error instanceof ExpenseValidationError || error instanceof CustomerValidationError ||

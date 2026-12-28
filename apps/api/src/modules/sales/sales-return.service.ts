@@ -139,6 +139,14 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       const remainingQuantity = original.quantityMicros - returnedQuantity;
       const remainingRefund = original.lineTotalMinor - returnedRefund;
       const remainingTax = original.taxMinor - returnedTax;
+      const previouslyRestockedQuantity = previous
+        .filter((row: { restock: boolean }) => row.restock)
+        .reduce((sum: number, row: { quantityMicros: number }) => sum + row.quantityMicros, 0);
+      const originalCogsMinor = roundHalfUp(BigInt(original.unitCostMinor) * BigInt(original.quantityMicros), 1_000_000n);
+      const previouslyRestockedCogs = roundHalfUp(originalCogsMinor * BigInt(previouslyRestockedQuantity), BigInt(original.quantityMicros));
+      const nextRestockedQuantity = previouslyRestockedQuantity + (requested.restock ? requested.quantityMicros : 0);
+      const nextRestockedCogs = roundHalfUp(originalCogsMinor * BigInt(nextRestockedQuantity), BigInt(original.quantityMicros));
+      restockedCogsMinor += nextRestockedCogs - previouslyRestockedCogs;
       if (requested.quantityMicros > remainingQuantity) {
         throw new SaleReturnConflictError("The requested quantity exceeds the quantity still eligible for return.");
       }
@@ -161,7 +169,9 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       });
     }
     if (refundTotal > BigInt(Number.MAX_SAFE_INTEGER)) throw new SaleReturnValidationError("Refund total exceeds the supported monetary range.");
+    if (restockedCogsMinor > BigInt(Number.MAX_SAFE_INTEGER)) throw new SaleReturnValidationError("Restocked inventory cost exceeds the supported monetary range.");
     const refundTotalMinor = Number(refundTotal);
+    const restockedCogs = Number(restockedCogsMinor);
     if (returnType === "void" && refundTotalMinor !== sale.totalMinor) throw new SaleReturnValidationError("A sale void must refund the full original sale total.");
     const allocatedRefund = refunds.reduce((sum, refund) => sum + BigInt(refund.amountMinor), 0n);
     if (allocatedRefund !== refundTotal) {
@@ -248,6 +258,10 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       for (const refund of refunds) returnJournalLines.push({
         accountCode: refund.method === "cash" ? "1000" : "1010", creditMinor: refund.amountMinor
       });
+      if (restockedCogs > 0) {
+        returnJournalLines.push({ accountCode: "1200", debitMinor: restockedCogs });
+        returnJournalLines.push({ accountCode: "5000", creditMinor: restockedCogs });
+      }
       await postJournalEntryInTransaction(tx, context, {
         idempotencyKey: `sale-return:${returnId}`, description: `${returnType === "void" ? "Sale void" : "Sale return"} ${returnNumber}`,
         sourceType: returnType === "void" ? "sale_void" : "sale_return", sourceId: returnId, lines: returnJournalLines

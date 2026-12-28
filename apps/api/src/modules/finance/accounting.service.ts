@@ -14,6 +14,7 @@ const DEFAULT_ACCOUNTS = [
   ["2010","Goods Received Not Invoiced (GRNI)","liability","credit"],
   ["2100","Output GST Payable","liability","credit"],
   ["3000","Owner Capital","equity","credit"],
+  ["3005","Opening Balance Equity","equity","credit"],
   ["3100","Opening Balances & Retained Earnings","equity","credit"],
   ["4000","Sales Revenue","revenue","credit"],
   ["4050","Sales Returns & Allowances","revenue","debit"],

@@ -15,28 +15,28 @@ type ReceiptData = {
   items: Array<{ productNameSnapshot: string; productSkuSnapshot: string; quantityMicros: number; unitPriceMinor: number; discountMinor: number; taxMinor: number; lineTotalMinor: number }>;
   payments: Array<{ method: string; amountMinor: number; cashReceivedMinor: number | null; reference?: string | null }>;
 };
-const roundHalfUp = (n: bigint, d: bigint) => (n + d / 2n) / d;
+const roundHalfUp = (n: bigint, d: bigint) => (n + d / BigInt(2)) / d;
 const MAX_SAFE_MINOR = BigInt(Number.MAX_SAFE_INTEGER);
 function parseMinorInput(raw: string): number | null {
   const value = raw.trim();
   if (!value) return 0;
   if (!/^\\d+(?:\\.\\d{0,2})?$/.test(value)) return null;
   const [whole, fraction = ""] = value.split(".");
-  const minor = BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
+  const minor = BigInt(whole) * BigInt(100) + BigInt((fraction + "00").slice(0, 2));
   return minor <= MAX_SAFE_MINOR ? Number(minor) : null;
 }
 function lineGrossMinor(line: CartLine): bigint {
-  return roundHalfUp(BigInt(line.product.sellingPriceMinor) * BigInt(line.quantityMicros), 1_000_000n);
+  return roundHalfUp(BigInt(line.product.sellingPriceMinor) * BigInt(line.quantityMicros), BigInt(1000000));
 }
 function lineTotalMinor(line: CartLine): bigint {
   const taxable = lineGrossMinor(line) - BigInt(line.discountMinor);
-  return taxable + roundHalfUp(taxable * BigInt(line.product.taxRateBps), 10_000n);
+  return taxable + roundHalfUp(taxable * BigInt(line.product.taxRateBps), BigInt(10000));
 }
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
 const moneyBigInt = (minor: bigint) => {
-  const negative = minor < 0n;
+  const negative = minor < BigInt(0);
   const absolute = negative ? -minor : minor;
-  return `₹${negative ? "-" : ""}${absolute / 100n}.${(absolute % 100n).toString().padStart(2, "0")}`;
+  return `₹${negative ? "-" : ""}${absolute / BigInt(100)}.${(absolute % BigInt(100)).toString().padStart(2, "0")}`;
 };
 
 export default function PosPage() {
@@ -90,10 +90,10 @@ export default function PosPage() {
 
   const stockByProduct = useMemo(() => new Map(balances.map((balance) => [balance.productId, balance.quantityMicros])), [balances]);
 
-  const totalMinorBigInt = useMemo(() => cart.reduce((sum, line) => sum + lineTotalMinor(line), 0n), [cart]);
+  const totalMinorBigInt = useMemo(() => cart.reduce((sum, line) => sum + lineTotalMinor(line), BigInt(0)), [cart]);
   const totalIsSafe = totalMinorBigInt <= MAX_SAFE_MINOR;
   const total = totalIsSafe ? Number(totalMinorBigInt) : 0;
-  const paymentTotalBigInt = useMemo(() => payments.reduce((sum, payment) => sum + BigInt(payment.amountMinor), 0n), [payments]);
+  const paymentTotalBigInt = useMemo(() => payments.reduce((sum, payment) => sum + BigInt(payment.amountMinor), BigInt(0)), [payments]);
   const paymentTotalIsSafe = paymentTotalBigInt <= MAX_SAFE_MINOR;
   const paymentDifference = BigInt(total) - paymentTotalBigInt;
   useEffect(() => {
@@ -180,9 +180,9 @@ export default function PosPage() {
           {payments.some((payment) => payment.method === "cash") && <label className="field"><span>Cash received (₹)</span><input type="number" min="0" step="0.01" value={((payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) / 100).toFixed(2)} onChange={(e) => { const cashReceivedMinor = parseMinorInput(e.target.value); if (cashReceivedMinor === null) return; setPayments((current) => current.map((row) => row.method === "cash" ? { ...row, cashReceivedMinor } : row)); }} /></label>}
           {payments.some((payment) => payment.method === "cash") && <div className="receipt-meta"><span>Change due</span><strong>{money(Math.max(0, (payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) - (payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0)))}</strong></div>}
         </div>
-        <div className="checkout-total"><span>{paymentDifference === 0n ? "Payment allocated" : paymentDifference > 0n ? "Remaining to allocate" : "Over-allocated"}</span><strong>{moneyBigInt(paymentDifference)}</strong></div>
+        <div className="checkout-total"><span>{paymentDifference === BigInt(0) ? "Payment allocated" : paymentDifference > BigInt(0) ? "Remaining to allocate" : "Over-allocated"}</span><strong>{moneyBigInt(paymentDifference)}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt} <button type="button" className="secondary-button" onClick={() => window.print()}>Print receipt</button></div>}
-        <button className="primary-button" disabled={!isOnline || !cart.length || !totalIsSafe || !paymentTotalIsSafe || total <= 0 || loading || paymentDifference !== 0n || cart.some((line) => line.discountMinor < 0 || BigInt(line.discountMinor) > lineGrossMinor(line)) || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (!Number.isSafeInteger(payment.cashReceivedMinor ?? payment.amountMinor) || (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor)))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!isOnline || !cart.length || !totalIsSafe || !paymentTotalIsSafe || total <= 0 || loading || paymentDifference !== BigInt(0) || cart.some((line) => line.discountMinor < 0 || BigInt(line.discountMinor) > lineGrossMinor(line)) || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (!Number.isSafeInteger(payment.cashReceivedMinor ?? payment.amountMinor) || (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor)))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
         <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payment allocations must add up exactly to the sale total. Cash received is recorded separately from the cash amount applied to the bill; change is not counted as store revenue. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>

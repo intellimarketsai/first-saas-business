@@ -76,7 +76,11 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     } else if (payment.cashReceivedMinor !== undefined) {
       throw new SaleValidationError("Cash received can only be supplied for a cash payment.");
     }
+    if (payment.reference !== undefined && payment.reference !== null && typeof payment.reference !== "string") {
+      throw new SaleValidationError("Payment reference must be text.");
+    }
     const reference = payment.reference?.trim() || null;
+    if (reference && reference.length > 160) throw new SaleValidationError("Payment reference must be at most 160 characters.");
     return { method: payment.method, amountMinor: payment.amountMinor, cashReceivedMinor: payment.method === "cash" ? cashReceivedMinor : null, reference };
   });
   const customerId = input.customerId?.trim() || null;

@@ -31,11 +31,11 @@ export async function createPurchaseOrder(db:any,context:RetailBusinessContext,i
   return{order,items,replayed:false};
  },{behavior:"immediate"})));
 }
-export async function listPurchaseOrders(db:any,context:RetailBusinessContext){
+export async function listPurchaseOrders(db:any,context:RetailBusinessContext,limit=50,offset=0){
   assertPermission(context,"purchasing.manage");
   const storeId=context.storeId;
   if(!storeId) throw new PurchaseOrderValidationError("A store-scoped context is required.");
-  const rows=await db.select({order:purchaseOrders,supplierName:suppliers.name}).from(purchaseOrders).innerJoin(suppliers,and(eq(purchaseOrders.businessId,suppliers.businessId),eq(purchaseOrders.supplierId,suppliers.id))).where(and(eq(purchaseOrders.businessId,context.businessId),eq(purchaseOrders.storeId,storeId))).orderBy(desc(purchaseOrders.createdAt));
+  const rows=await db.select({order:purchaseOrders,supplierName:suppliers.name}).from(purchaseOrders).innerJoin(suppliers,and(eq(purchaseOrders.businessId,suppliers.businessId),eq(purchaseOrders.supplierId,suppliers.id))).where(and(eq(purchaseOrders.businessId,context.businessId),eq(purchaseOrders.storeId,storeId))).orderBy(desc(purchaseOrders.createdAt)).limit(Math.max(1,Math.min(100,Math.trunc(limit)||50))).offset(Math.max(0,Math.min(1_000_000,Math.trunc(offset)||0)));
   if(!rows.length) return [];
   const orderIds=rows.map((row:any)=>row.order.id);
   const itemRows=await db.select().from(purchaseOrderItems).where(and(eq(purchaseOrderItems.businessId,context.businessId),eq(purchaseOrderItems.storeId,storeId),inArray(purchaseOrderItems.purchaseOrderId,orderIds)));

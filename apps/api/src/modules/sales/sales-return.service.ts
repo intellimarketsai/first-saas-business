@@ -250,7 +250,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
       });
     }
 
-    if (refundTotalMinor > 0) {
+    if (refundTotalMinor > 0 || restockedCogs > 0) {
       const taxRefundMinor = returnLines.reduce((sum: number, item: { taxMinor: number }) => sum + item.taxMinor, 0);
       const returnJournalLines: Array<{accountCode:string;debitMinor?:number;creditMinor?:number}> = [];
       if (refundTotalMinor - taxRefundMinor > 0) returnJournalLines.push({ accountCode: "4050", debitMinor: refundTotalMinor - taxRefundMinor });

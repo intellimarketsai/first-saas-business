@@ -120,7 +120,7 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
   const cashSalesMinor = paymentRows.filter((row: { method: string }) => row.method === "cash")
     .reduce((total: number, row: { amountMinor: number }) => safeReportSum([total, row.amountMinor], "Breakdown total"), 0);
   const cashRefundsMinor = refundRows.filter((row: { method: string }) => row.method === "cash")
-    .reduce((total: number, row: { amountMinor: number }) => total + row.amountMinor, 0);
+    .reduce((total: number, row: { amountMinor: number }) => safeReportSum([total, row.amountMinor], "Breakdown total"), 0);
   const salesTotalMinor = sum(salesRows, "totalMinor");
   const refundsTotalMinor = sum(returnRows, "refundTotalMinor");
   return {

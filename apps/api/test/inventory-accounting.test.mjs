@@ -8,7 +8,7 @@ import { createProduct, recordInventoryMovement } from "../dist/modules/inventor
 import { startInventoryCount, recordInventoryCountItem, completeInventoryCount } from "../dist/modules/inventory/inventory-count.service.js";
 import { createSupplier, receiveGoods } from "../dist/modules/purchasing/purchasing.service.js";
 import { createSupplierInvoice } from "../dist/modules/purchasing/supplier-payables.service.js";
-import { journalEntries, journalLines, inventoryBalances, inventoryMovements } from "../dist/db/schema.js";
+import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts } from "../dist/db/schema.js";
 
 test("opening, shrinkage, count variance, receipt and invoice matching post balanced journals", async () => {
   const { db, close } = await createTestDatabase();
@@ -40,10 +40,22 @@ test("opening, shrinkage, count variance, receipt and invoice matching post bala
       const credits = entryLines.reduce((sum, line) => sum + BigInt(line.creditMinor), 0n);
       assert.equal(debits, credits, "journal " + entry.entryNumber + " must balance");
     }
-    const accounts = new Map((await db.select().from(journalLines)).map(line => [line.accountId, line]));
-    assert.ok(entries.some(entry => entry.sourceType === "goods_receipt"));
-    assert.ok(entries.some(entry => entry.sourceType === "supplier_invoice"));
-    assert.ok(entries.some(entry => entry.sourceType === "inventory_count"));
+    const accountRows = await db.select().from(ledgerAccounts);
+    const accountCodes = new Map(accountRows.map(account => [account.id, account.code]));
+    const linesFor = (sourceType) => {
+      const entry = entries.find(row => row.sourceType === sourceType);
+      assert.ok(entry, "missing " + sourceType + " journal");
+      return lines.filter(line => line.journalEntryId === entry.id).map(line => ({
+        code: accountCodes.get(line.accountId), debit: line.debitMinor, credit: line.creditMinor
+      }));
+    };
+    assert.deepEqual(linesFor("goods_receipt").sort((a,b) => a.code.localeCompare(b.code)), [
+      { code: "1200", debit: 30000, credit: 0 }, { code: "2010", debit: 0, credit: 30000 }
+    ]);
+    assert.deepEqual(linesFor("supplier_invoice").sort((a,b) => a.code.localeCompare(b.code)), [
+      { code: "2000", debit: 0, credit: 31000 }, { code: "2010", debit: 30000, credit: 0 }, { code: "5100", debit: 1000, credit: 0 }
+    ]);
+    assert.ok(linesFor("inventory_count").some(line => line.code === "5050" && line.debit === 5000));
     const balance = await db.select().from(inventoryBalances).where(sql`business_id = ${context.businessId} and store_id = ${context.storeId} and product_id = ${product.id}`);
     assert.equal(balance[0].quantityMicros, 13_000_000);
     assert.equal((await db.select().from(inventoryMovements)).length, 4);

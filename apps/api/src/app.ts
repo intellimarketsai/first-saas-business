@@ -759,7 +759,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
-      return { suppliers: await listSuppliers(database.db, context) };
+      const query = request.query as { limit?: string; offset?: string };
+      return { suppliers: await listSuppliers(database.db, context, Number(query.limit ?? 50), Number(query.offset ?? 0)) };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -1442,7 +1443,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request);
-      return { members: await listTeamMembers(database.db, context) };
+      const query = request.query as { limit?: string; offset?: string };
+      return { members: await listTeamMembers(database.db, context, Number(query.limit ?? 50), Number(query.offset ?? 0)) };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -1716,7 +1718,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     try {
       database = await getDatabase();
       const context = await authorizedBusinessContext(database, identity, request, true);
-      return { invoices: await listSupplierInvoices(database.db, context) };
+      const query = request.query as { limit?: string; offset?: string };
+      return { invoices: await listSupplierInvoices(database.db, context, Number(query.limit ?? 50), Number(query.offset ?? 0)) };
     } catch (error) {
       return sendDomainError(reply, error);
     }
@@ -1789,7 +1792,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
 
   app.get("/purchasing/orders", async (request, reply) => {
     const identity=await authenticatedIdentity(request,reply,verifyAccessToken);if(!identity)return reply;
-    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);return{orders:await listPurchaseOrders(database.db,context)};}catch(error){return sendDomainError(reply,error);}
+    try{const database=await getDatabase();const context=await authorizedBusinessContext(database,identity,request,true);const query=request.query as {limit?:string;offset?:string};return{orders:await listPurchaseOrders(database.db,context,Number(query.limit??50),Number(query.offset??0))};}catch(error){return sendDomainError(reply,error);}
   });
   app.post<{Body:{supplierId:string;idempotencyKey:string;expectedDeliveryDate?:string|null;notes?:string|null;items:Array<{productId:string;quantityMicros:number;unitCostMinor:number}>}}>("/purchasing/orders",{
     schema:{body:{type:"object",additionalProperties:false,required:["supplierId","idempotencyKey","items"],properties:{

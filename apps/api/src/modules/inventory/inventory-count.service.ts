@@ -4,6 +4,7 @@ import { auditEvents, inventoryBalances, inventoryCountItems, inventoryCounts, i
 import { assertPermission } from "../business/business.service.js";
 import type { RetailBusinessContext } from "./inventory.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 
 export class InventoryCountValidationError extends Error {
   constructor(message: string) { super(message); this.name = "InventoryCountValidationError"; }
@@ -82,7 +83,19 @@ export async function completeInventoryCount(db: any, context: RetailBusinessCon
       const now = new Date();
       if (!balance) await tx.insert(inventoryBalances).values({ businessId: context.businessId, storeId, productId: item.productId, quantityMicros: variance, updatedAt: now });
       else await tx.update(inventoryBalances).set({ quantityMicros: item.countedQuantityMicros, updatedAt: now }).where(and(eq(inventoryBalances.businessId, context.businessId), eq(inventoryBalances.storeId, storeId), eq(inventoryBalances.productId, item.productId)));
-      await tx.insert(inventoryMovements).values({ id: randomUUID(), businessId: context.businessId, storeId, productId: item.productId, movementType: "adjustment", quantityDeltaMicros: variance, unitCostMinor: 0, referenceType: "inventory_count", referenceId: countId, idempotencyKey: `stock_count:${countId}:${item.productId}`, actorUserId: context.userId, note: `Physical count ${count.countNumber}`, occurredAt: now });
+      const [product] = await tx.select({ costPriceMinor: products.costPriceMinor }).from(products).where(and(eq(products.id, item.productId), eq(products.businessId, context.businessId))).limit(1);
+      if (!product) throw new InventoryCountValidationError("A counted product is no longer available in this business.");
+      const unitCostMinor = product.costPriceMinor;
+      const adjustmentValue = (BigInt(unitCostMinor) * BigInt(Math.abs(variance)) + 500_000n) / 1_000_000n;
+      if (adjustmentValue > BigInt(Number.MAX_SAFE_INTEGER)) throw new InventoryCountValidationError("Inventory adjustment exceeds the supported integer-paise range.");
+      const valueMinor = Number(adjustmentValue);
+      const movementId = randomUUID();
+      await tx.insert(inventoryMovements).values({ id: movementId, businessId: context.businessId, storeId, productId: item.productId, movementType: "adjustment", quantityDeltaMicros: variance, unitCostMinor, referenceType: "inventory_count", referenceId: countId, idempotencyKey: "stock_count:" + countId + ":" + item.productId, actorUserId: context.userId, note: "Physical count " + count.countNumber, occurredAt: now });
+      if (valueMinor > 0) await postJournalEntryInTransaction(tx, context, {
+        idempotencyKey: "inventory-count:" + countId + ":" + item.productId, description: "Stock count variance " + count.countNumber,
+        sourceType: "inventory_count", sourceId: countId,
+        lines: variance > 0 ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "5050", creditMinor: valueMinor }] : [{ accountCode: "5050", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }]
+      });
       await tx.update(inventoryCountItems).set({ varianceMicros: variance }).where(eq(inventoryCountItems.id, item.id));
     }
     const now = new Date();

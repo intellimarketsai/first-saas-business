@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   auditEvents, goodsReceipts, supplierInvoicePayments, supplierInvoices, suppliers
 } from "../../db/schema.js";
@@ -62,12 +62,28 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       eq(suppliers.isActive, true)
     )).limit(1);
     if (!supplier) throw new SupplierPayableValidationError("Supplier not found or inactive in this business.");
+    if (!goodsReceiptId) {
+      const [unmatchedReceipt] = await tx.select({ id: goodsReceipts.id }).from(goodsReceipts).leftJoin(supplierInvoices, and(
+        eq(supplierInvoices.businessId, goodsReceipts.businessId),
+        eq(supplierInvoices.storeId, goodsReceipts.storeId),
+        eq(supplierInvoices.goodsReceiptId, goodsReceipts.id)
+      )).where(and(
+        eq(goodsReceipts.businessId, context.businessId), eq(goodsReceipts.storeId, storeId),
+        eq(goodsReceipts.supplierId, input.supplierId), isNull(supplierInvoices.id)
+      )).limit(1);
+      if (unmatchedReceipt) throw new SupplierPayableValidationError("Link this supplier invoice to its outstanding goods receipt before posting another inventory debit.");
+    }
     if (goodsReceiptId) {
-      const [receipt] = await tx.select({ id: goodsReceipts.id }).from(goodsReceipts).where(and(
+      const [receipt] = await tx.select({ id: goodsReceipts.id, totalCostMinor: goodsReceipts.totalCostMinor }).from(goodsReceipts).where(and(
         eq(goodsReceipts.id, goodsReceiptId), eq(goodsReceipts.businessId, context.businessId),
         eq(goodsReceipts.storeId, storeId), eq(goodsReceipts.supplierId, input.supplierId)
       )).limit(1);
       if (!receipt) throw new SupplierPayableValidationError("Linked goods receipt must belong to the selected supplier, business and store.");
+      const [alreadyInvoiced] = await tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(and(
+        eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId),
+        eq(supplierInvoices.goodsReceiptId, goodsReceiptId)
+      )).limit(1);
+      if (alreadyInvoiced) throw new SupplierPayableConflictError("This goods receipt already has a supplier invoice linked.");
     }
     const [duplicate] = await tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(and(
       eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId),
@@ -80,10 +96,23 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       goodsReceiptId, invoiceNumber, totalMinor: input.totalMinor, dueDate,
       recordedByUserId: context.userId, idempotencyKey, requestFingerprint: fingerprint
     }).returning();
+    let invoiceLines: Array<{ accountCode: string; debitMinor?: number; creditMinor?: number }> = [];
+    if (goodsReceiptId) {
+      const [receipt] = await tx.select({ totalCostMinor: goodsReceipts.totalCostMinor }).from(goodsReceipts).where(and(
+        eq(goodsReceipts.id, goodsReceiptId), eq(goodsReceipts.businessId, context.businessId), eq(goodsReceipts.storeId, storeId)
+      )).limit(1);
+      if (!receipt) throw new SupplierPayableValidationError("Linked goods receipt was not found.");
+      const receivedValue = receipt.totalCostMinor;
+      if (receivedValue > 0) invoiceLines.push({ accountCode: "2010", debitMinor: receivedValue });
+      if (input.totalMinor > receivedValue) invoiceLines.push({ accountCode: "5100", debitMinor: input.totalMinor - receivedValue });
+      else if (receivedValue > input.totalMinor) invoiceLines.push({ accountCode: "5100", creditMinor: receivedValue - input.totalMinor });
+      invoiceLines.push({ accountCode: "2000", creditMinor: input.totalMinor });
+    } else {
+      invoiceLines = [{ accountCode: "1200", debitMinor: input.totalMinor }, { accountCode: "2000", creditMinor: input.totalMinor }];
+    }
     await postJournalEntryInTransaction(tx, context, {
-      idempotencyKey: `supplier-invoice:${id}`, description: `Supplier invoice ${invoiceNumber}`,
-      sourceType: "supplier_invoice", sourceId: id,
-      lines: [{ accountCode: "1200", debitMinor: input.totalMinor }, { accountCode: "2000", creditMinor: input.totalMinor }]
+      idempotencyKey: "supplier-invoice:" + id, description: "Supplier invoice " + invoiceNumber,
+      sourceType: "supplier_invoice", sourceId: id, lines: invoiceLines
     });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
@@ -94,10 +123,12 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
   }, { behavior: "immediate" })));
 }
 
-export async function listSupplierInvoices(db: any, context: RetailBusinessContext) {
+export async function listSupplierInvoices(db: any, context: RetailBusinessContext, limit = 50, offset = 0) {
   assertPermission(context, "purchasing.manage");
   const storeId = context.storeId;
   if (!storeId) throw new SupplierPayableValidationError("A store-scoped business context is required.");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.trunc(offset) || 0));
   const rows = await db.select({
     invoice: supplierInvoices, supplierName: suppliers.name
   }).from(supplierInvoices).innerJoin(suppliers, and(
@@ -105,7 +136,7 @@ export async function listSupplierInvoices(db: any, context: RetailBusinessConte
     eq(supplierInvoices.supplierId, suppliers.id)
   )).where(and(
     eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId)
-  )).orderBy(asc(supplierInvoices.dueDate));
+  )).orderBy(asc(supplierInvoices.dueDate)).limit(safeLimit).offset(safeOffset);
   if (!rows.length) return [];
   const invoiceIds = rows.map((row: { invoice: { id: string } }) => row.invoice.id);
   const paidRows = await db.select({

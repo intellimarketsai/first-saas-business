@@ -105,6 +105,10 @@ Before cutover, verify:
 - Cross-business and cross-store reads/writes are denied.
 - Owner/manager/cashier RBAC matches Fastify.
 - POS checkout, refunds/voids, inventory transfers/counts, receipts, supplier payables and journals pass transaction/idempotency/replay tests.
+- Opening stock, damage/write-off and stock-count variance post balanced Inventory Asset / equity or variance journals; forced journal failure rolls back stock and movement rows.
+- Goods receipts debit Inventory Asset and credit GRNI; a linked supplier invoice clears GRNI and books any receipt/invoice difference to Purchase Price Variance without a second Inventory Asset debit.
+- Review `docs/INVENTORY_COSTING_AND_ACCOUNTING_POLICY.md` with the retailer's accountant. Pilot uses sale-time product cost snapshots and explicit movement cost overrides; WAC is deferred until multi-store valuation lifecycle coverage is implemented.
+- Reconcile opening stock quantity and paise valuation before first live sale; historical sales require an approved COGS backfill if they predate posted COGS journals.
 - Monetary amounts remain integer paise; stock quantities remain integer micros.
 - Duplicate and invalid Razorpay signatures are rejected; real webhook event replay is idempotent.
 - Cloudflare rate-limit binding is active under load and produces expected 429 responses.

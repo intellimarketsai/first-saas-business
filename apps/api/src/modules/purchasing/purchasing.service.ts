@@ -6,6 +6,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
 const SCALE = 1_000_000n;
@@ -56,11 +57,13 @@ export async function createSupplier(db: any, context: RetailBusinessContext, in
   });
 }
 
-export async function listSuppliers(db: any, context: RetailBusinessContext) {
+export async function listSuppliers(db: any, context: RetailBusinessContext, limit = 50, offset = 0) {
   assertPermission(context, "purchasing.manage");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.trunc(offset) || 0));
   return db.select().from(suppliers).where(and(
     eq(suppliers.businessId, context.businessId), eq(suppliers.isActive, true)
-  )).orderBy(asc(suppliers.name));
+  )).orderBy(asc(suppliers.name)).limit(safeLimit).offset(safeOffset);
 }
 
 export async function receiveGoods(db: any, context: RetailBusinessContext, input: {
@@ -161,6 +164,14 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
       purchaseOrderId: input.purchaseOrderId ?? null, receiptNumber, receivedByUserId: context.userId, totalCostMinor,
       idempotencyKey, requestFingerprint: fingerprint, receivedAt: now
     }).returning();
+
+    if (totalCostMinor > 0) {
+      await postJournalEntryInTransaction(tx, context, {
+        idempotencyKey: "goods-receipt:" + receiptId, description: "Goods receipt " + receiptNumber,
+        sourceType: "goods_receipt", sourceId: receiptId,
+        lines: [{ accountCode: "1200", debitMinor: totalCostMinor }, { accountCode: "2010", creditMinor: totalCostMinor }]
+      });
+    }
 
     for (const item of pricedItems) {
       const [balance] = await tx.select().from(inventoryBalances).where(and(

@@ -15,8 +15,10 @@ export class TeamConflictError extends Error {
   constructor(message: string) { super(message); this.name = "TeamConflictError"; }
 }
 
-export async function listTeamMembers(db: any, context: RetailBusinessContext) {
+export async function listTeamMembers(db: any, context: RetailBusinessContext, limit = 50, offset = 0) {
   assertPermission(context, "members.manage");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.trunc(offset) || 0));
   const rows = await db.select({
     membershipId: memberships.id, userId: users.id, email: users.email,
     displayName: users.displayName, roleKey: roles.key, roleName: roles.name,
@@ -30,7 +32,7 @@ export async function listTeamMembers(db: any, context: RetailBusinessContext) {
     .innerJoin(roles, eq(memberships.roleId, roles.id))
     .leftJoin(staffProfiles, and(eq(staffProfiles.businessId, memberships.businessId), eq(staffProfiles.membershipId, memberships.id)))
     .where(eq(memberships.businessId, context.businessId))
-    .orderBy(asc(users.displayName));
+    .orderBy(asc(users.displayName)).limit(safeLimit).offset(safeOffset);
   const accessRows = await db.select({
     membershipId: membershipStoreAccess.membershipId,
     storeId: stores.id, storeName: stores.name, storeCode: stores.code

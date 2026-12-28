@@ -151,6 +151,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       eq(inventoryBalances.storeId, storeId),
       eq(inventoryBalances.productId, input.productId)
     )).limit(1);
+    const effectiveUnitCostMinor = unitCostMinor || product.costPriceMinor;
     const now = new Date();
     let updatedBalance;
     if (!balance) {
@@ -175,19 +176,18 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
     const [movement] = await tx.insert(inventoryMovements).values({
       id: randomUUID(), businessId: context.businessId, storeId: storeId,
       productId: input.productId, movementType: input.movementType as any,
-      quantityDeltaMicros: input.quantityDeltaMicros, unitCostMinor,
+      quantityDeltaMicros: input.quantityDeltaMicros, unitCostMinor: effectiveUnitCostMinor,
       referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null,
       idempotencyKey, actorUserId: context.userId, note: input.note?.trim() || null,
       occurredAt: input.occurredAt ?? now
     }).returning();
     if (["opening", "damage", "adjustment"].includes(input.movementType)) {
-      const effectiveUnitCostMinor = unitCostMinor || product.costPriceMinor;
       const movementValue = (BigInt(effectiveUnitCostMinor) * BigInt(Math.abs(input.quantityDeltaMicros)) + 500_000n) / 1_000_000n;
       if (movementValue > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
       const valueMinor = Number(movementValue);
       if (valueMinor > 0) {
         const lines = input.movementType === "opening"
-          ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "3100", creditMinor: valueMinor }]
+          ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "3005", creditMinor: valueMinor }]
           : input.movementType === "damage"
             ? [{ accountCode: "6100", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }]
             : input.quantityDeltaMicros > 0

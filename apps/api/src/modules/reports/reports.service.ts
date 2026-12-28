@@ -102,7 +102,7 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
   }));
   const expenseBreakdown = [...new Set(expenseRows.map((row: { category: string }) => row.category))].map((category) => ({
     category, amountMinor: expenseRows.filter((row: { category: string }) => row.category === category)
-      .reduce((total: number, row: { amountMinor: number }) => total + row.amountMinor, 0)
+      .reduce((total: number, row: { amountMinor: number }) => safeReportSum([total, row.amountMinor], "Breakdown total"), 0)
   }));
   const productIds = [...new Set(itemRows.map((row: { productId: string }) => row.productId))];
   const topProducts = productIds.map((productId) => {
@@ -286,28 +286,27 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
 
   const itemById = new Map(itemRows.map((row: any) => [row.id, row]));
   const soldCostMinor = safeReportSum(itemRows.map((row: any) => moneyFromQuantity(row.unitCostMinor, row.quantityMicros)), "Estimated COGS");
-  const restockedReturnCostMinor = returnItemRows.reduce((sum: number, row: any) => {
-    if (!row.restock) return sum;
+  const restockedReturnCostMinor = safeReportSum(returnItemRows.filter((row: any) => row.restock).map((row: any) => {
     const original: any = itemById.get(row.saleItemId);
-    return sum + (original ? moneyFromQuantity(original.unitCostMinor, row.quantityMicros) : 0);
-  }, 0);
+    return original ? moneyFromQuantity(original.unitCostMinor, row.quantityMicros) : 0;
+  }), "Restocked return cost");
   const estimatedCogsMinor = Math.max(0, soldCostMinor - restockedReturnCostMinor);
   const estimatedGrossProfitMinor = netRevenueExTaxMinor - estimatedCogsMinor;
   const expensesTotalMinor = total(expenseRows, "amountMinor");
   const estimatedOperatingContributionMinor = estimatedGrossProfitMinor - expensesTotalMinor;
   const grossMarginBps = netRevenueExTaxMinor > 0
-    ? Math.round(estimatedGrossProfitMinor * 10_000 / netRevenueExTaxMinor) : null;
+    ? Number((BigInt(estimatedGrossProfitMinor) * 10_000n + BigInt(Math.floor(netRevenueExTaxMinor / 2))) / BigInt(netRevenueExTaxMinor)) : null;
 
   const daily = new Map<string, { salesMinor: number; refundsMinor: number; transactions: number }>();
   for (const row of salesRows) {
     const key = dateInZone(new Date(row.createdAt), timeZones.get(row.storeId) ?? "UTC");
     const point = daily.get(key) ?? { salesMinor: 0, refundsMinor: 0, transactions: 0 };
-    point.salesMinor += row.totalMinor; point.transactions += 1; daily.set(key, point);
+    point.salesMinor = safeReportSum([point.salesMinor, row.totalMinor], "Daily sales"); point.transactions += 1; daily.set(key, point);
   }
   for (const row of returnRows) {
     const key = dateInZone(new Date(row.createdAt), timeZones.get(row.storeId) ?? "UTC");
     const point = daily.get(key) ?? { salesMinor: 0, refundsMinor: 0, transactions: 0 };
-    point.refundsMinor += row.refundTotalMinor; daily.set(key, point);
+    point.refundsMinor = safeReportSum([point.refundsMinor, row.refundTotalMinor], "Daily refunds"); daily.set(key, point);
   }
   const trend = Array.from({ length: dayCount }, (_, index) => {
     const date = shiftDate(from, index);
@@ -331,21 +330,21 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
       productId: row.productId, name: row.productNameSnapshot, quantitySoldMicros: 0,
       quantityReturnedMicros: 0, salesMinor: 0, refundsMinor: 0, taxMinor: 0, taxRefundMinor: 0, estimatedCogsMinor: 0
     };
-    product.quantitySoldMicros += row.quantityMicros;
-    product.salesMinor += row.lineTotalMinor;
-    product.taxMinor += row.taxMinor;
-    product.estimatedCogsMinor += moneyFromQuantity(row.unitCostMinor, row.quantityMicros);
+    product.quantitySoldMicros = safeReportSum([product.quantitySoldMicros, row.quantityMicros], "Product quantity sold");
+    product.salesMinor = safeReportSum([product.salesMinor, row.lineTotalMinor], "Product sales");
+    product.taxMinor = safeReportSum([product.taxMinor, row.taxMinor], "Product tax");
+    product.estimatedCogsMinor = safeReportSum([product.estimatedCogsMinor, moneyFromQuantity(row.unitCostMinor, row.quantityMicros)], "Product COGS");
     productMap.set(row.productId, product);
   }
   for (const row of returnItemRows) {
     const product = productMap.get(row.productId);
     if (!product) continue;
-    product.quantityReturnedMicros += row.quantityMicros;
-    product.refundsMinor += row.refundMinor;
-    product.taxRefundMinor += row.taxMinor;
+    product.quantityReturnedMicros = safeReportSum([product.quantityReturnedMicros, row.quantityMicros], "Product quantity returned");
+    product.refundsMinor = safeReportSum([product.refundsMinor, row.refundMinor], "Product refunds");
+    product.taxRefundMinor = safeReportSum([product.taxRefundMinor, row.taxMinor], "Product tax refunds");
     if (row.restock) {
       const original: any = itemById.get(row.saleItemId);
-      if (original) product.estimatedCogsMinor -= moneyFromQuantity(original.unitCostMinor, row.quantityMicros);
+      if (original) product.estimatedCogsMinor = safeReportSum([product.estimatedCogsMinor, -moneyFromQuantity(original.unitCostMinor, row.quantityMicros)], "Product returned COGS");
     }
   }
   const topProducts = [...productMap.values()].map((row) => ({
@@ -391,8 +390,8 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
     eq(purchaseOrderItems.businessId, context.businessId), inArray(purchaseOrderItems.storeId, storeIds),
     inArray(purchaseOrderItems.purchaseOrderId, openOrderIds)
   )) : [];
-  const outstandingPurchaseOrderValueMinor = openOrderItems.reduce((sum: number, row: any) =>
-    sum + moneyFromQuantity(row.unitCostMinor, Math.max(0, row.orderedQuantityMicros - row.receivedQuantityMicros)), 0);
+  const outstandingPurchaseOrderValueMinor = safeReportSum(openOrderItems.map((row: any) =>
+    moneyFromQuantity(row.unitCostMinor, Math.max(0, row.orderedQuantityMicros - row.receivedQuantityMicros))), "Outstanding purchase order value");
 
   return {
     period: { from, to, days: dayCount, scope, stores: accessibleStores.map(({ id, name, code }: any) => ({ id, name, code })) },

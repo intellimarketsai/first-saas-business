@@ -112,10 +112,12 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
   }, { behavior: "immediate" })));
 }
 
-export async function listSupplierInvoices(db: any, context: RetailBusinessContext) {
+export async function listSupplierInvoices(db: any, context: RetailBusinessContext, limit = 50, offset = 0) {
   assertPermission(context, "purchasing.manage");
   const storeId = context.storeId;
   if (!storeId) throw new SupplierPayableValidationError("A store-scoped business context is required.");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.trunc(offset) || 0));
   const rows = await db.select({
     invoice: supplierInvoices, supplierName: suppliers.name
   }).from(supplierInvoices).innerJoin(suppliers, and(
@@ -123,7 +125,7 @@ export async function listSupplierInvoices(db: any, context: RetailBusinessConte
     eq(supplierInvoices.supplierId, suppliers.id)
   )).where(and(
     eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId)
-  )).orderBy(asc(supplierInvoices.dueDate));
+  )).orderBy(asc(supplierInvoices.dueDate)).limit(safeLimit).offset(safeOffset);
   if (!rows.length) return [];
   const invoiceIds = rows.map((row: { invoice: { id: string } }) => row.invoice.id);
   const paidRows = await db.select({

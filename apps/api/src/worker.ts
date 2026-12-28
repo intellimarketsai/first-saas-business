@@ -1113,7 +1113,7 @@ app.get("/sales/:saleId", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/suppliers", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ suppliers: await listSuppliers(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ suppliers: await listSuppliers(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/receipts", async (c) => {
@@ -1149,7 +1149,7 @@ app.get("/customers/:customerId", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/team/members", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ members: await listTeamMembers(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ members: await listTeamMembers(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/plans", async (c) => {
@@ -1169,11 +1169,11 @@ app.get("/setup/readiness", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/supplier-invoices", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json({ invoices: await listSupplierInvoices(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, true, true); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ invoices: await listSupplierInvoices(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/orders", async (c) => {
-  try { const ctx = c.get("businessContext"); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = c.get("businessContext"); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/accounts", async (c) => {

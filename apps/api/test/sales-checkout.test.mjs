@@ -8,7 +8,7 @@ import { InsufficientStockError, recordInventoryMovement, createProduct } from "
 import { createSale, getSale, listSales, SaleConflictError } from "../dist/modules/sales/sales.service.js";
 import { createCustomer, getCustomer, listCustomers } from "../dist/modules/customers/customer.service.js";
 import { closeStoreDay, getCurrentStoreDay, openStoreDay, StoreDayConflictError, StoreDayNotOpenError } from "../dist/modules/operations/store-day.service.js";
-import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores } from "../dist/db/schema.js";
+import { inventoryBalances, inventoryMovements, saleItems, salePayments, sales, stores, journalEntries, journalLines, ledgerAccounts } from "../dist/db/schema.js";
 
 test("checkout prices from the catalogue and atomically records payment and stock", async () => {
   const { db, close } = await createTestDatabase();
@@ -70,6 +70,17 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.equal(result.payments.length, 2);
     assert.equal(result.payments[0].cashReceivedMinor, 6000);
     assert.equal(result.payments[1].cashReceivedMinor, null);
+    assert.equal(result.payments[1].reference, "UPI-TEST-001");
+    const journalEntriesAfterSale = await db.select().from(journalEntries);
+    const saleJournal = journalEntriesAfterSale.find((entry) => entry.sourceType === "sale" && entry.sourceId === result.sale.id);
+    assert.ok(saleJournal);
+    const saleJournalLines = await db.select().from(journalLines);
+    const saleAccounts = await db.select().from(ledgerAccounts);
+    const saleLines = saleJournalLines.filter((line) => line.journalEntryId === saleJournal.id);
+    const codeFor = (line) => saleAccounts.find((account) => account.id === line.accountId)?.code;
+    assert.equal(saleLines.filter((line) => codeFor(line) === "5000").reduce((sum, line) => sum + line.debitMinor, 0), 10200);
+    assert.equal(saleLines.filter((line) => codeFor(line) === "1200").reduce((sum, line) => sum + line.creditMinor, 0), 10200);
+    assert.equal(saleLines.reduce((sum, line) => sum + line.debitMinor, 0), saleLines.reduce((sum, line) => sum + line.creditMinor, 0));
     assert.equal((await getCurrentStoreDay(db, context)).expectedCashMinor, 15000);
     assert.equal((await listSales(db, context)).length, 1);
     const receipt = await getSale(db, context, result.sale.id);
@@ -102,6 +113,7 @@ test("checkout prices from the catalogue and atomically records payment and stoc
     assert.equal(replay.replayed, true);
     assert.equal(replay.sale.id, result.sale.id);
     assert.equal(replay.sale.receiptNumber, result.sale.receiptNumber);
+    assert.equal((await db.select().from(journalEntries)).filter((entry) => entry.sourceType === "sale" && entry.sourceId === result.sale.id).length, 1);
 
     await assert.rejects(createSale(db, context, {
       ...saleInput,
@@ -199,4 +211,25 @@ test("concurrent checkouts cannot oversell or leave partial payment and cash rec
   } finally {
     await close();
   }
+});
+
+test("checkout rolls back sale, stock, payment and journal together when accounting fails", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: "atomic-" + suffix + "@example.test", displayName: "Atomic Cashier", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Atomic Mart", storeName: "Main", storeCode: "AT-" + suffix.slice(0, 5) });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    await openStoreDay(db, context, { openingCashMinor: 0, idempotencyKey: "atomic-open-" + suffix });
+    const product = await createProduct(db, context, { sku: "AT-" + suffix.slice(0, 8), name: "Atomic Item", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 400, taxRateBps: 0 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 1000000, unitCostMinor: 400, idempotencyKey: "atomic-stock-" + suffix });
+    await db.run(sql.raw("CREATE TRIGGER reject_test_sale_journal BEFORE INSERT ON journal_entries WHEN NEW.source_type = 'sale' BEGIN SELECT RAISE(ABORT, 'forced accounting failure'); END"));
+    await assert.rejects(createSale(db, context, { idempotencyKey: "atomic-sale-" + suffix, items: [{ productId: product.id, quantityMicros: 1000000 }], payments: [{ method: "cash", amountMinor: 1000 }] }));
+    const balances = await db.select().from(inventoryBalances);
+    assert.equal(balances.find((row) => row.productId === product.id).quantityMicros, 1000000);
+    assert.equal((await db.select().from(sales)).length, 0);
+    assert.equal((await db.select().from(salePayments)).length, 0);
+    assert.equal((await db.select().from(inventoryMovements)).filter((row) => row.movementType === "sale").length, 0);
+  } finally { await close(); }
 });

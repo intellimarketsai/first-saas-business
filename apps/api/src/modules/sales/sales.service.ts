@@ -119,6 +119,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     let discountMinor = 0n;
     let taxMinor = 0n;
     let totalMinor = 0n;
+    let costOfGoodsSoldMinor = 0n;
     for (const item of normalizedItems) {
       const [product] = await tx.select().from(products).where(and(
         eq(products.id, item.productId),
@@ -132,6 +133,9 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
       const taxable = gross - BigInt(item.discountMinor);
       const lineTax = roundHalfUp(taxable * BigInt(product.taxRateBps), 10_000n);
       const lineTotal = taxable + lineTax;
+      const lineCost = roundHalfUp(BigInt(product.costPriceMinor) * BigInt(item.quantityMicros), QUANTITY_SCALE);
+      safeInteger(lineCost, "Cost of goods sold");
+      costOfGoodsSoldMinor += lineCost;
       subtotalMinor += gross;
       discountMinor += BigInt(item.discountMinor);
       taxMinor += lineTax;
@@ -150,6 +154,7 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     const discount = safeInteger(discountMinor, "Discount");
     const tax = safeInteger(taxMinor, "Tax");
     const total = safeInteger(totalMinor, "Total");
+    const costOfGoodsSold = safeInteger(costOfGoodsSoldMinor, "Cost of goods sold");
     const paymentTotal = normalizedPayments.reduce((sum, payment) => sum + BigInt(payment.amountMinor), 0n);
     if (paymentTotal !== totalMinor) throw new SaleValidationError("Payment allocations must exactly equal the sale total.");
 
@@ -210,6 +215,10 @@ export async function createSale(db: any, context: RetailBusinessContext, input:
     const netRevenueMinor = subtotal - discount;
     if (netRevenueMinor > 0) journalLines.push({ accountCode: "4000", creditMinor: netRevenueMinor });
     if (tax > 0) journalLines.push({ accountCode: "2100", creditMinor: tax });
+    if (costOfGoodsSold > 0) {
+      journalLines.push({ accountCode: "5000", debitMinor: costOfGoodsSold });
+      journalLines.push({ accountCode: "1200", creditMinor: costOfGoodsSold });
+    }
     await postJournalEntryInTransaction(tx, context, {
       idempotencyKey: `sale:${saleId}`, description: `POS sale ${receiptNumber}`,
       sourceType: "sale", sourceId: saleId, lines: journalLines

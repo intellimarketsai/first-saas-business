@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { auditEvents, journalEntries, journalLines, ledgerAccounts, storeCounters } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
@@ -102,7 +102,14 @@ export async function listJournalEntries(db:any,context:RetailBusinessContext,li
   assertPermission(context,"finance.manage"); const storeId=requireStore(context);
   const safeLimit=Number.isInteger(limit)?Math.max(1,Math.min(limit,200)):50;
   const entries=await db.select().from(journalEntries).where(and(eq(journalEntries.businessId,context.businessId),eq(journalEntries.storeId,storeId))).orderBy(desc(journalEntries.entryDate),desc(journalEntries.createdAt)).limit(safeLimit);
-  return Promise.all(entries.map(async(entry:any)=>({ ...entry, lines:await db.select({line:journalLines,accountCode:ledgerAccounts.code,accountName:ledgerAccounts.name}).from(journalLines).innerJoin(ledgerAccounts,and(eq(journalLines.businessId,ledgerAccounts.businessId),eq(journalLines.accountId,ledgerAccounts.id))).where(and(eq(journalLines.businessId,context.businessId),eq(journalLines.storeId,storeId),eq(journalLines.journalEntryId,entry.id))) })));
+  if (!entries.length) return [];
+  const entryIds=entries.map((entry:any)=>entry.id);
+  const rows=await db.select({journalEntryId:journalLines.journalEntryId,line:journalLines,accountCode:ledgerAccounts.code,accountName:ledgerAccounts.name})
+    .from(journalLines).innerJoin(ledgerAccounts,and(eq(journalLines.businessId,ledgerAccounts.businessId),eq(journalLines.accountId,ledgerAccounts.id)))
+    .where(and(eq(journalLines.businessId,context.businessId),eq(journalLines.storeId,storeId),inArray(journalLines.journalEntryId,entryIds)));
+  const linesByEntry=new Map<string,any[]>();
+  for(const row of rows){const list=linesByEntry.get(row.journalEntryId)??[];list.push({line:row.line,accountCode:row.accountCode,accountName:row.accountName});linesByEntry.set(row.journalEntryId,list);}
+  return entries.map((entry:any)=>({...entry,lines:linesByEntry.get(entry.id)??[]}));
 }
 
 async function ledgerRows(db:any,context:RetailBusinessContext,from?:string,to?:string) {

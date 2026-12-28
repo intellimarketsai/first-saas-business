@@ -135,21 +135,24 @@ function reportTotals(rows: any[]) {
   const map = new Map<string, any>();
   for (const row of rows) {
     const current = map.get(row.accountCode) ?? { accountCode: row.accountCode, accountName: row.accountName, accountType: row.accountType, debits: 0n, credits: 0n };
-    current.debits += BigInt(row.debitMinor); current.credits += BigInt(row.creditMinor); map.set(row.accountCode, current);
+    current.debits = BigInt(current.debits) + BigInt(row.debitMinor); current.credits = BigInt(current.credits) + BigInt(row.creditMinor); map.set(row.accountCode, current);
   }
   return [...map.values()];
 }
 export async function getTrialBalance(db:any,context:RetailBusinessContext,asOf:string) {
   assertPermission(context,"finance.manage"); if(!validDate(asOf)) throw new AccountingValidationError("As-of date must be YYYY-MM-DD.");
-  const rows=await ledgerRows(db,context,undefined,asOf);
-  const accounts=reportTotals(rows).map(v=>({accountCode:v.accountCode,accountName:v.accountName,accountType:v.accountType,debitsMinor:reportSafeMinor(v.debits,"Account debits"),creditsMinor:reportSafeMinor(v.credits,"Account credits"),debitBalanceMinor:reportSafeMinor(v.debits>v.credits?v.debits-v.credits:0n,"Debit balance"),creditBalanceMinor:reportSafeMinor(v.credits>v.debits?v.credits-v.debits:0n,"Credit balance")})).sort((a,b)=>a.accountCode.localeCompare(b.accountCode));
-  const sum=(key:"debitsMinor"|"creditsMinor"|"debitBalanceMinor"|"creditBalanceMinor")=>reportSafeMinor(accounts.reduce((n,a)=>n+BigInt(a[key]),0n),"Trial balance total");
-  return {asOf,accounts,totalDebitsMinor:sum("debitsMinor"),totalCreditsMinor:sum("creditsMinor"),totalDebitBalanceMinor:sum("debitBalanceMinor"),totalCreditBalanceMinor:sum("creditBalanceMinor")};
+  const rows=await ledgerRows(db,context,undefined,asOf); const totals=reportTotals(rows);
+  const accounts=totals.map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);return {accountCode:v.accountCode,accountName:v.accountName,accountType:v.accountType,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),debitBalanceMinor:reportSafeMinor(debits>credits?debits-credits:0n,"Debit balance"),creditBalanceMinor:reportSafeMinor(credits>debits?credits-debits:0n,"Credit balance")};}).sort((a,b)=>a.accountCode.localeCompare(b.accountCode));
+  const totalDebitsMinor=reportSafeMinor(totals.reduce((n,v)=>n+BigInt(v.debits),0n),"Trial balance debits");
+  const totalCreditsMinor=reportSafeMinor(totals.reduce((n,v)=>n+BigInt(v.credits),0n),"Trial balance credits");
+  const totalDebitBalanceMinor=reportSafeMinor(accounts.reduce((n,a)=>n+BigInt(a.debitBalanceMinor),0n),"Trial balance debit balance");
+  const totalCreditBalanceMinor=reportSafeMinor(accounts.reduce((n,a)=>n+BigInt(a.creditBalanceMinor),0n),"Trial balance credit balance");
+  return {asOf,accounts,totalDebitsMinor,totalCreditsMinor,totalDebitBalanceMinor,totalCreditBalanceMinor};
 }
 export async function getProfitAndLoss(db:any,context:RetailBusinessContext,from:string,to:string) {
   assertPermission(context,"finance.manage"); if(!validDate(from)||!validDate(to)||from>to) throw new AccountingValidationError("Provide a valid date range (YYYY-MM-DD).");
   const rows=(await ledgerRows(db,context,from,to)).filter((row:any)=>["revenue","expense"].includes(row.accountType));
-  const accounts=reportTotals(rows).map(v=>({...v,debitsMinor:reportSafeMinor(v.debits,"Account debits"),creditsMinor:reportSafeMinor(v.credits,"Account credits"),balanceMinor:reportSafeMinor(v.accountType==="revenue"?v.credits-v.debits:v.debits-v.credits,"Account balance")}));
+  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);return {...v,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(v.accountType==="revenue"?credits-debits:debits-credits,"Account balance")};});
   const revenueMinor=reportSafeMinor(accounts.filter(a=>a.accountType==="revenue").reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Revenue total");
   const expensesMinor=reportSafeMinor(accounts.filter(a=>a.accountType==="expense").reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Expense total");
   return {from,to,accounts,revenueMinor,expensesMinor,netProfitMinor:reportSafeMinor(BigInt(revenueMinor)-BigInt(expensesMinor),"Net profit")};
@@ -157,7 +160,7 @@ export async function getProfitAndLoss(db:any,context:RetailBusinessContext,from
 export async function getBalanceSheet(db:any,context:RetailBusinessContext,asOf:string) {
   assertPermission(context,"finance.manage"); if(!validDate(asOf)) throw new AccountingValidationError("As-of date must be YYYY-MM-DD.");
   const rows=await ledgerRows(db,context,undefined,asOf);
-  const accounts=reportTotals(rows).map(v=>({...v,debitsMinor:reportSafeMinor(v.debits,"Account debits"),creditsMinor:reportSafeMinor(v.credits,"Account credits"),balanceMinor:reportSafeMinor(["asset","expense"].includes(v.accountType)?v.debits-v.credits:v.credits-v.debits,"Account balance")}));
+  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);return {...v,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(["asset","expense"].includes(v.accountType)?debits-credits:credits-debits,"Account balance")};});
   const sum=(values:any[])=>reportSafeMinor(values.reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Balance sheet total");
   const currentEarnings=reportSafeMinor(accounts.filter(a=>["revenue","expense"].includes(a.accountType)).reduce((n,a)=>n+(a.accountType==="revenue"?BigInt(a.balanceMinor):-BigInt(a.balanceMinor)),0n),"Current earnings");
   const permanent=accounts.filter(a=>["asset","liability","equity"].includes(a.accountType));

@@ -120,6 +120,7 @@ export async function createSaleReturn(db: any, context: RetailBusinessContext, 
 
     const returnLines = [];
     let refundTotal = 0n;
+    let restockedCogsMinor = 0n;
     for (const requested of items) {
       const [original] = await tx.select().from(saleItems).where(and(
         eq(saleItems.id, requested.saleItemId),

@@ -24,8 +24,12 @@ function localDate(now: Date, timeZone: string) {
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${values.year}-${values.month}-${values.day}`;
 }
-const sum = (rows: Array<Record<string, any>>, field: string) =>
-  rows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
+function safeReportSum(values: number[], label: string) {
+  const total = values.reduce((sum, value) => sum + BigInt(value), 0n);
+  if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) throw new ReportValidationError(label + " exceeds the safe integer reporting range.");
+  return Number(total);
+}
+const sum = (rows: Array<Record<string, any>>, field: string) => safeReportSum(rows.map(row => Number(row[field] ?? 0)), field);
 
 export async function getDailySummary(db: any, context: RetailBusinessContext, requestedDate?: string) {
   assertPermission(context, "reports.read");
@@ -94,7 +98,7 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
 
   const paymentBreakdown = [...new Set(paymentRows.map((row: { method: string }) => row.method))].map((method) => ({
     method, amountMinor: paymentRows.filter((row: { method: string }) => row.method === method)
-      .reduce((total: number, row: { amountMinor: number }) => total + row.amountMinor, 0)
+      .reduce((total: number, row: { amountMinor: number }) => safeReportSum([total, row.amountMinor], "Payment total"), 0)
   }));
   const expenseBreakdown = [...new Set(expenseRows.map((row: { category: string }) => row.category))].map((category) => ({
     category, amountMinor: expenseRows.filter((row: { category: string }) => row.category === category)
@@ -106,13 +110,13 @@ export async function getDailySummary(db: any, context: RetailBusinessContext, r
     const returned = returnItemRows.filter((row: { productId: string }) => row.productId === productId);
     return {
       productId, name: sold[0]?.productNameSnapshot ?? productId,
-      quantitySoldMicros: sold.reduce((total: number, row: { quantityMicros: number }) => total + row.quantityMicros, 0),
-      quantityReturnedMicros: returned.reduce((total: number, row: { quantityMicros: number }) => total + row.quantityMicros, 0),
-      salesMinor: sold.reduce((total: number, row: { lineTotalMinor: number }) => total + row.lineTotalMinor, 0),
-      refundsMinor: returned.reduce((total: number, row: { refundMinor: number }) => total + row.refundMinor, 0)
+      quantitySoldMicros: safeReportSum(sold.map((row: { quantityMicros: number }) => row.quantityMicros), "Quantity sold"),
+      quantityReturnedMicros: safeReportSum(returned.map((row: { quantityMicros: number }) => row.quantityMicros), "Quantity returned"),
+      salesMinor: safeReportSum(sold.map((row: { lineTotalMinor: number }) => row.lineTotalMinor), "Product sales"),
+      refundsMinor: safeReportSum(returned.map((row: { refundMinor: number }) => row.refundMinor), "Product refunds")
     };
   }).sort((a, b) => b.quantitySoldMicros - a.quantitySoldMicros).slice(0, 10);
-  const expectedCashMinor = drawerRows.reduce((total: number, row: { amountDeltaMinor: number }) => total + row.amountDeltaMinor, 0);
+  const expectedCashMinor = safeReportSum(drawerRows.map((row: { amountDeltaMinor: number }) => row.amountDeltaMinor), "Cash drawer total");
   const cashSalesMinor = paymentRows.filter((row: { method: string }) => row.method === "cash")
     .reduce((total: number, row: { amountMinor: number }) => total + row.amountMinor, 0);
   const cashRefundsMinor = refundRows.filter((row: { method: string }) => row.method === "cash")
@@ -272,7 +276,7 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
     inArray(supplierInvoicePayments.supplierInvoiceId, invoiceIds)
   )) : [];
 
-  const total = (rows: any[], field: string) => rows.reduce((sum: number, row: any) => sum + Number(row[field] ?? 0), 0);
+  const total = (rows: any[], field: string) => safeReportSum(rows.map((row: any) => Number(row[field] ?? 0)), field);
   const salesTotalMinor = total(salesRows, "totalMinor");
   const refundsTotalMinor = total(returnRows, "refundTotalMinor");
   const taxCollectedMinor = total(salesRows, "taxMinor");
@@ -281,8 +285,7 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
   const netRevenueExTaxMinor = salesTotalMinor - taxCollectedMinor - (refundsTotalMinor - refundedTaxMinor);
 
   const itemById = new Map(itemRows.map((row: any) => [row.id, row]));
-  const soldCostMinor = itemRows.reduce((sum: number, row: any) =>
-    sum + moneyFromQuantity(row.unitCostMinor, row.quantityMicros), 0);
+  const soldCostMinor = safeReportSum(itemRows.map((row: any) => moneyFromQuantity(row.unitCostMinor, row.quantityMicros)), "Estimated COGS");
   const restockedReturnCostMinor = returnItemRows.reduce((sum: number, row: any) => {
     if (!row.restock) return sum;
     const original: any = itemById.get(row.saleItemId);
@@ -381,7 +384,7 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
     outstandingByInvoice.set(payment.supplierInvoiceId,
       Math.max(0, Number(outstandingByInvoice.get(payment.supplierInvoiceId) ?? 0) - payment.amountMinor));
   }
-  const supplierOutstandingMinor = [...outstandingByInvoice.values()].reduce((sum: number, amount: number) => sum + amount, 0);
+  const supplierOutstandingMinor = safeReportSum([...outstandingByInvoice.values()], "Supplier outstanding");
   const openOrders = orderRows.filter((row: any) => ["approved", "partially_received"].includes(row.status));
   const openOrderIds = openOrders.map((row: any) => row.id);
   const openOrderItems = openOrderIds.length ? await db.select().from(purchaseOrderItems).where(and(

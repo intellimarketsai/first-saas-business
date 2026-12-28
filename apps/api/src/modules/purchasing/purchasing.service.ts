@@ -57,11 +57,13 @@ export async function createSupplier(db: any, context: RetailBusinessContext, in
   });
 }
 
-export async function listSuppliers(db: any, context: RetailBusinessContext) {
+export async function listSuppliers(db: any, context: RetailBusinessContext, limit = 50, offset = 0) {
   assertPermission(context, "purchasing.manage");
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 50));
+  const safeOffset = Math.max(0, Math.min(1_000_000, Math.trunc(offset) || 0));
   return db.select().from(suppliers).where(and(
     eq(suppliers.businessId, context.businessId), eq(suppliers.isActive, true)
-  )).orderBy(asc(suppliers.name));
+  )).orderBy(asc(suppliers.name)).limit(safeLimit).offset(safeOffset);
 }
 
 export async function receiveGoods(db: any, context: RetailBusinessContext, input: {

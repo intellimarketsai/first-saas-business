@@ -20,7 +20,7 @@ const MAX_SAFE_MINOR = BigInt(Number.MAX_SAFE_INTEGER);
 function parseMinorInput(raw: string): number | null {
   const value = raw.trim();
   if (!value) return 0;
-  if (!/^\\d+(?:\\.\\d{0,2})?$/.test(value)) return null;
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null;
   const [whole, fraction = ""] = value.split(".");
   const minor = BigInt(whole) * BigInt(100) + BigInt((fraction + "00").slice(0, 2));
   return minor <= MAX_SAFE_MINOR ? Number(minor) : null;

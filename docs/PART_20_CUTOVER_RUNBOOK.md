@@ -71,6 +71,16 @@ In `apps/api/wrangler.jsonc` / Cloudflare environment configuration, set:
 - `RAZORPAY_PLAN_STARTER`, `RAZORPAY_PLAN_GROWTH`, `RAZORPAY_PLAN_SCALE` after creating provider plans.
 - `API_LIMITER`: Cloudflare Rate Limiting binding with a unique namespace ID. Do not ship mock/off mode to production.
 
+Deploy only after setting the correct Cloudflare account and Worker configuration:
+
+```bash
+pnpm --filter @ai-bos/api exec wrangler whoami
+pnpm --filter @ai-bos/api worker:dry-run
+pnpm --filter @ai-bos/api exec wrangler deploy
+```
+
+The `ratelimits` binding is declared in `apps/api/wrangler.jsonc`; replace its sample namespace ID with the namespace allocated in your Cloudflare account. Keep staging and production bindings/configurations separate. Never use mock/off mode in production.
+
 Never configure `RAZORPAY_WEBHOOK_TEST_MODE` or `RAZORPAY_WEBHOOK_TEST_SECRET` in production.
 
 ## 5. Staging validation
@@ -115,6 +125,24 @@ Configure legal public values:
 - `NEXT_PUBLIC_SUPPORT_PHONE`
 
 Set Supabase Auth site URL/redirect allow-list to the final Vercel/custom domain. Keep public anon keys public; service-role and database tokens must never enter frontend variables.
+
+Use the Vercel CLI from the repository root (first link the correct Vercel project). Each `env add` command prompts for the value; select the Production environment and add Preview too if you use preview deployments:
+
+```bash
+corepack pnpm dlx vercel login
+corepack pnpm dlx vercel link
+corepack pnpm dlx vercel env add NEXT_PUBLIC_API_BASE_URL production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_SUPABASE_URL production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_LEGAL_ENTITY production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_BUSINESS_ADDRESS production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_SUPPORT_EMAIL production
+corepack pnpm dlx vercel env add NEXT_PUBLIC_SUPPORT_PHONE production
+corepack pnpm dlx vercel env pull .env.production.local
+corepack pnpm dlx vercel deploy --prod
+```
+
+Verify the linked project/team before adding values. Repeat `vercel env add` for Preview only when preview deployments need their own non-production API and Supabase project values.
 
 ## 7. Production release and cutover
 

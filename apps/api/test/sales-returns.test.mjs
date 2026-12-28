@@ -168,3 +168,30 @@ test("a sale with a partial return cannot later be fully voided", async () => {
     assert.equal((await db.select().from(saleReturns).where(sql`sale_id = ${sale.sale.id}`)).length, 1);
   } finally { await close(); }
 });
+
+test("return and void roll back stock restoration, refunds and journals together on accounting failure", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: "atomic-return-" + suffix + "@example.test", displayName: "Atomic Returns", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Atomic Returns Mart", storeName: "Main", storeCode: "AR-" + suffix.slice(0, 5) });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    await openStoreDay(db, context, { openingCashMinor: 0, idempotencyKey: "atomic-return-open-" + suffix });
+    const product = await createProduct(db, context, { sku: "AR-" + suffix.slice(0, 8), name: "Atomic Return Item", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 400, taxRateBps: 0 });
+    await recordInventoryMovement(db, context, { productId: product.id, movementType: "opening", quantityDeltaMicros: 3000000, unitCostMinor: 400, idempotencyKey: "atomic-return-stock-" + suffix });
+    const returnSale = await createSale(db, context, { idempotencyKey: "atomic-return-sale-" + suffix, items: [{ productId: product.id, quantityMicros: 1000000 }], payments: [{ method: "cash", amountMinor: 1000 }] });
+    const voidSale = await createSale(db, context, { idempotencyKey: "atomic-void-sale-" + suffix, items: [{ productId: product.id, quantityMicros: 1000000 }], payments: [{ method: "cash", amountMinor: 1000 }] });
+    const q = String.fromCharCode(39);
+    const trigger = "CREATE TRIGGER reject_test_return_journal BEFORE INSERT ON journal_entries WHEN NEW.source_type IN (" + q + "sale_return" + q + ", " + q + "sale_void" + q + ") BEGIN SELECT RAISE(ABORT, " + q + "forced accounting failure" + q + "); END";
+    await db.run(sql.raw(trigger));
+    await assert.rejects(createSaleReturn(db, context, returnSale.sale.id, { idempotencyKey: "atomic-return-" + suffix, items: [{ saleItemId: returnSale.items[0].id, quantityMicros: 1000000, restock: true }], refunds: [{ method: "cash", amountMinor: 1000 }] }));
+    await assert.rejects(createSaleVoid(db, context, voidSale.sale.id, { idempotencyKey: "atomic-void-" + suffix, refunds: [{ method: "cash", amountMinor: 1000 }] }));
+    const balances = await db.select().from(inventoryBalances);
+    assert.equal(balances.find((row) => row.productId === product.id).quantityMicros, 1000000);
+    assert.equal((await db.select().from(saleReturns)).length, 0);
+    assert.equal((await db.select().from(saleRefunds)).length, 0);
+    assert.equal((await db.select().from(inventoryMovements)).filter((row) => row.movementType === "customer_return").length, 0);
+    assert.equal((await db.select().from(journalEntries)).filter((entry) => entry.sourceType === "sale_return" || entry.sourceType === "sale_void").length, 0);
+  } finally { await close(); }
+});

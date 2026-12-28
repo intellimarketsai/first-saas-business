@@ -151,7 +151,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       eq(inventoryBalances.storeId, storeId),
       eq(inventoryBalances.productId, input.productId)
     )).limit(1);
-    const effectiveUnitCostMinor = unitCostMinor || product.costPriceMinor;
+    const effectiveUnitCostMinor = input.unitCostMinor ?? product.costPriceMinor;
     const now = new Date();
     let updatedBalance;
     if (!balance) {

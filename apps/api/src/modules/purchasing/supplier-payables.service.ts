@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   auditEvents, goodsReceipts, supplierInvoicePayments, supplierInvoices, suppliers
 } from "../../db/schema.js";
@@ -106,16 +106,21 @@ export async function listSupplierInvoices(db: any, context: RetailBusinessConte
   )).where(and(
     eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId)
   )).orderBy(asc(supplierInvoices.dueDate));
-  return Promise.all(rows.map(async (row: { invoice: { id: string; totalMinor: number }; supplierName: string }) => {
-    const [paid] = await db.select({ total: sql<number>`coalesce(sum(${supplierInvoicePayments.amountMinor}), 0)` })
-      .from(supplierInvoicePayments).where(and(
-        eq(supplierInvoicePayments.businessId, context.businessId),
-        eq(supplierInvoicePayments.storeId, storeId),
-        eq(supplierInvoicePayments.supplierInvoiceId, row.invoice.id)
-      ));
-    const paidMinor = Number(paid?.total ?? 0);
+  if (!rows.length) return [];
+  const invoiceIds = rows.map((row: { invoice: { id: string } }) => row.invoice.id);
+  const paidRows = await db.select({
+    supplierInvoiceId: supplierInvoicePayments.supplierInvoiceId,
+    total: sql<number>`coalesce(sum(${supplierInvoicePayments.amountMinor}), 0)`
+  }).from(supplierInvoicePayments).where(and(
+    eq(supplierInvoicePayments.businessId, context.businessId),
+    eq(supplierInvoicePayments.storeId, storeId),
+    inArray(supplierInvoicePayments.supplierInvoiceId, invoiceIds)
+  )).groupBy(supplierInvoicePayments.supplierInvoiceId);
+  const paidByInvoice = new Map<string, number>(paidRows.map((row: { supplierInvoiceId: string; total: number }): [string, number] => [row.supplierInvoiceId, Number(row.total)]));
+  return rows.map((row: { invoice: { id: string; totalMinor: number }; supplierName: string }) => {
+    const paidMinor = paidByInvoice.get(row.invoice.id) ?? 0;
     return { ...row.invoice, supplierName: row.supplierName, paidMinor, balanceDueMinor: row.invoice.totalMinor - paidMinor };
-  }));
+  });
 }
 
 export async function recordSupplierInvoicePayment(db: any, context: RetailBusinessContext, invoiceId: string, input: {

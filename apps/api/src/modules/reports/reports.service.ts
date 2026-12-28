@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, lte, or } from "drizzle-orm";
 import {
   cashDrawerEvents, expenses, inventoryBalances, inventoryReorderLevels,
   membershipStoreAccess, purchaseOrderItems, purchaseOrders, saleItems, salePayments, saleRefunds,
@@ -217,40 +217,28 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
   }
   const storeIds = accessibleStores.map((store) => store.id);
   const timeZones = new Map(accessibleStores.map((store) => [store.id, store.timeZone]));
-  const salesRows: any[] = [];
-  const returnRows: any[] = [];
-  const expenseRows: any[] = [];
-  const orderRows: any[] = [];
+  const storeWindows = accessibleStores.map((store) => ({
+    storeId: store.id,
+    start: localMidnightUtc(from, store.timeZone),
+    end: localMidnightUtc(shiftDate(to, 1), store.timeZone)
+  }));
+  const [salesRows, returnRows, expenseRows, orderRows] = await Promise.all([
+    db.select().from(sales).where(and(eq(sales.businessId, context.businessId), or(...storeWindows.map((window) => and(
+      eq(sales.storeId, window.storeId), gte(sales.createdAt, window.start), lt(sales.createdAt, window.end)
+    ))))),
+    db.select().from(saleReturns).where(and(eq(saleReturns.businessId, context.businessId), or(...storeWindows.map((window) => and(
+      eq(saleReturns.storeId, window.storeId), gte(saleReturns.createdAt, window.start), lt(saleReturns.createdAt, window.end)
+    ))))),
+    db.select().from(expenses).where(and(eq(expenses.businessId, context.businessId), or(...storeWindows.map((window) => and(
+      eq(expenses.storeId, window.storeId), gte(expenses.incurredAt, window.start), lt(expenses.incurredAt, window.end)
+    ))))),
+    db.select().from(purchaseOrders).where(and(eq(purchaseOrders.businessId, context.businessId), or(...storeWindows.map((window) => and(
+      eq(purchaseOrders.storeId, window.storeId), gte(purchaseOrders.createdAt, window.start), lt(purchaseOrders.createdAt, window.end)
+    )))))
+  ]);
 
-  for (const store of accessibleStores) {
-    const start = localMidnightUtc(from, store.timeZone);
-    const end = localMidnightUtc(shiftDate(to, 1), store.timeZone);
-    const [storeSales, storeReturns, storeExpenses, storeOrders] = await Promise.all([
-      db.select().from(sales).where(and(
-        eq(sales.businessId, context.businessId), eq(sales.storeId, store.id),
-        gte(sales.createdAt, start), lt(sales.createdAt, end)
-      )),
-      db.select().from(saleReturns).where(and(
-        eq(saleReturns.businessId, context.businessId), eq(saleReturns.storeId, store.id),
-        gte(saleReturns.createdAt, start), lt(saleReturns.createdAt, end)
-      )),
-      db.select().from(expenses).where(and(
-        eq(expenses.businessId, context.businessId), eq(expenses.storeId, store.id),
-        gte(expenses.incurredAt, start), lt(expenses.incurredAt, end)
-      )),
-      db.select().from(purchaseOrders).where(and(
-        eq(purchaseOrders.businessId, context.businessId), eq(purchaseOrders.storeId, store.id),
-        gte(purchaseOrders.createdAt, start), lt(purchaseOrders.createdAt, end)
-      ))
-    ]);
-    salesRows.push(...storeSales);
-    returnRows.push(...storeReturns);
-    expenseRows.push(...storeExpenses);
-    orderRows.push(...storeOrders);
-  }
-
-  const saleIds = salesRows.map((row) => row.id);
-  const returnIds = returnRows.map((row) => row.id);
+  const saleIds = salesRows.map((row: any) => row.id);
+  const returnIds = returnRows.map((row: any) => row.id);
   const [paymentRows, refundRows, itemRows, returnItemRows, balanceRows, reorderRows, invoiceRows] = await Promise.all([
     saleIds.length ? db.select().from(salePayments).where(and(
       eq(salePayments.businessId, context.businessId), inArray(salePayments.storeId, storeIds),
@@ -364,9 +352,9 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
   })).sort((a, b) => b.netSalesMinor - a.netSalesMinor).slice(0, 10);
 
   const byStore = accessibleStores.map((store) => {
-    const storeSales = salesRows.filter((row) => row.storeId === store.id);
-    const storeReturns = returnRows.filter((row) => row.storeId === store.id);
-    const storeExpenses = expenseRows.filter((row) => row.storeId === store.id);
+    const storeSales = salesRows.filter((row: any) => row.storeId === store.id);
+    const storeReturns = returnRows.filter((row: any) => row.storeId === store.id);
+    const storeExpenses = expenseRows.filter((row: any) => row.storeId === store.id);
     const gross = total(storeSales, "totalMinor");
     const refunds = total(storeReturns, "refundTotalMinor");
     return {

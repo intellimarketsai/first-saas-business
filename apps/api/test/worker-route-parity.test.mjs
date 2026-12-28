@@ -45,3 +45,16 @@ test("Hono Worker covers every Fastify runtime route (96/96)", () => {
   assert.deepEqual(extra, [], `Worker has routes absent from Fastify:\n${extra.join("\n")}`);
   assert.equal(workerSet.size, 96, "Worker runtime route coverage must equal 96");
 });
+
+test("Worker customer and subscription-plan GET responses match Fastify contracts", () => {
+  const customerStart = worker.indexOf("app.get(\"/customers/:customerId\"");
+  const customerEnd = worker.indexOf("app.get(\"/team/members\"", customerStart);
+  const customerRoute = worker.slice(customerStart, customerEnd);
+  assert.ok(customerRoute.includes("return result ? c.json(result)"));
+  assert.ok(!customerRoute.includes("customer: result"));
+  const plansStart = worker.indexOf("app.get(\"/saas/plans\"");
+  const plansEnd = worker.indexOf("app.get(\"/saas/subscription\"", plansStart);
+  const plansRoute = worker.slice(plansStart, plansEnd);
+  assert.ok(plansRoute.includes("workerContext(c)"));
+  assert.ok(plansRoute.includes("businessId: ctx.businessId"));
+});

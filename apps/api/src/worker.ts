@@ -712,7 +712,7 @@ app.post("/products", async (c) => {
         typeof body.baseUnit !== "string" || !Number.isSafeInteger(body.sellingPriceMinor) || body.sellingPriceMinor < 0) {
       return c.json({ error: "A valid product payload with integer paise prices is required." }, 400);
     }
-    const context = await workerContext(c);
+    const context = c.get("businessContext");
     await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products");
     const product = await createProduct(getDatabase(c.env).db, context, body as any);
     return c.json({ product }, 201);
@@ -725,7 +725,7 @@ app.patch("/products/:productId", async (c) => {
         typeof body.baseUnit !== "string" || !Number.isSafeInteger(body.sellingPriceMinor)) {
       return c.json({ error: "A valid product update payload is required." }, 400);
     }
-    const product = await updateProduct(getDatabase(c.env).db, await workerContext(c), c.req.param("productId"), body as any);
+    const product = await updateProduct(getDatabase(c.env).db, c.get("businessContext"), c.req.param("productId"), body as any);
     return c.json({ product });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -741,7 +741,7 @@ app.post("/products/import", async (c) => {
         return c.json({ error: "Every imported product must have valid integer paise prices and required catalogue fields." }, 400);
       }
     }
-    const context = await workerContext(c);
+    const context = c.get("businessContext");
     await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length);
     return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
@@ -750,14 +750,14 @@ app.post("/product-categories", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.name !== "string") return c.json({ error: "Category name is required." }, 400);
-    return c.json({ category: await createProductCategory(getDatabase(c.env).db, await workerContext(c), body as any) }, 201);
+    return c.json({ category: await createProductCategory(getDatabase(c.env).db, c.get("businessContext"), body as any) }, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.patch("/product-categories/:categoryId", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one category field is required." }, 400);
-    return c.json({ category: await updateProductCategory(getDatabase(c.env).db, await workerContext(c), c.req.param("categoryId"), body as any) });
+    return c.json({ category: await updateProductCategory(getDatabase(c.env).db, c.get("businessContext"), c.req.param("categoryId"), body as any) });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -1101,15 +1101,15 @@ app.get("/inventory/counts/:countId", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/products/by-barcode/:barcode", async (c) => {
-  try { const ctx = await workerContext(c); const result = await findProductByBarcode(getDatabase(c.env).db, ctx, c.req.param("barcode")); return result ? c.json({ product: result }) : c.json({ error: "Product not found." }, 404); }
+  try { const ctx = c.get("businessContext"); const result = await findProductByBarcode(getDatabase(c.env).db, ctx, c.req.param("barcode")); return result ? c.json({ product: result }) : c.json({ error: "Product not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ sales: await listSales(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = c.get("businessContext"); const limit = c.req.query("limit"); return c.json({ sales: await listSales(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales/:saleId", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const result = await getSale(getDatabase(c.env).db, ctx, c.req.param("saleId")); return result ? c.json(result) : c.json({ error: "Sale not found." }, 404); }
+  try { const ctx = c.get("businessContext"); const result = await getSale(getDatabase(c.env).db, ctx, c.req.param("saleId")); return result ? c.json(result) : c.json({ error: "Sale not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/suppliers", async (c) => {
@@ -1117,15 +1117,15 @@ app.get("/suppliers", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/receipts", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ receipts: await listGoodsReceipts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = c.get("businessContext"); const limit = c.req.query("limit"); return c.json({ receipts: await listGoodsReceipts(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/receipts/:receiptId", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const result = await getGoodsReceipt(getDatabase(c.env).db, ctx, c.req.param("receiptId")); return result ? c.json(result) : c.json({ error: "Goods receipt not found." }, 404); }
+  try { const ctx = c.get("businessContext"); const result = await getGoodsReceipt(getDatabase(c.env).db, ctx, c.req.param("receiptId")); return result ? c.json(result) : c.json({ error: "Goods receipt not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/sales/:saleId/returns", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json({ returns: await listSaleReturns(getDatabase(c.env).db, ctx, c.req.param("saleId")) }); }
+  try { const ctx = c.get("businessContext"); return c.json({ returns: await listSaleReturns(getDatabase(c.env).db, ctx, c.req.param("saleId")) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/operations/day/current", async (c) => {
@@ -1145,7 +1145,7 @@ app.get("/customers", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/customers/:customerId", async (c) => {
-  try { const ctx = await workerContext(c); const result = await getCustomer(getDatabase(c.env).db, ctx, c.req.param("customerId")); return result ? c.json({ customer: result }) : c.json({ error: "Customer not found." }, 404); }
+  try { const ctx = await workerContext(c); const result = await getCustomer(getDatabase(c.env).db, ctx, c.req.param("customerId")); return result ? c.json(result) : c.json({ error: "Customer not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/team/members", async (c) => {
@@ -1153,7 +1153,7 @@ app.get("/team/members", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/plans", async (c) => {
-  try { return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db) }); }
+  try { const ctx = await workerContext(c); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/subscription", async (c) => {
@@ -1173,31 +1173,31 @@ app.get("/supplier-invoices", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/purchasing/orders", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = c.get("businessContext"); return c.json({ orders: await listPurchaseOrders(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/accounts", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json({ accounts: await listLedgerAccounts(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = c.get("businessContext"); return c.json({ accounts: await listLedgerAccounts(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/journals", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const limit = c.req.query("limit"); return c.json({ entries: await listJournalEntries(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
+  try { const ctx = c.get("businessContext"); const limit = c.req.query("limit"); return c.json({ entries: await listJournalEntries(getDatabase(c.env).db, ctx, limit === undefined ? undefined : Number(limit)) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/trial-balance", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json(await getTrialBalance(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  try { const ctx = c.get("businessContext"); return c.json(await getTrialBalance(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/profit-and-loss", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const today = new Date().toISOString().slice(0,10); return c.json(await getProfitAndLoss(getDatabase(c.env).db, ctx, c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  try { const ctx = c.get("businessContext"); const today = new Date().toISOString().slice(0,10); return c.json(await getProfitAndLoss(getDatabase(c.env).db, ctx, c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/balance-sheet", async (c) => {
-  try { const ctx = await workerContext(c, true, true); return c.json(await getBalanceSheet(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
+  try { const ctx = c.get("businessContext"); return c.json(await getBalanceSheet(getDatabase(c.env).db, ctx, c.req.query("asOf") ?? new Date().toISOString().slice(0,10))); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/accounting/reports/general-ledger", async (c) => {
-  try { const ctx = await workerContext(c, true, true); const today = new Date().toISOString().slice(0,10); return c.json(await getGeneralLedger(getDatabase(c.env).db, ctx, c.req.query("accountCode") ?? "", c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
+  try { const ctx = c.get("businessContext"); const today = new Date().toISOString().slice(0,10); return c.json(await getGeneralLedger(getDatabase(c.env).db, ctx, c.req.query("accountCode") ?? "", c.req.query("from") ?? `${today.slice(0,4)}-01-01`, c.req.query("to") ?? today)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/integrations/hardware/devices", async (c) => {

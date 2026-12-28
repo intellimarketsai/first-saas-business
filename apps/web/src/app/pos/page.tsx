@@ -8,15 +8,36 @@ import { apiRequest } from "@/lib/api";
 type Product = { id: string; sku: string; name: string; baseUnit: string; sellingPriceMinor: number; taxRateBps: number; isActive: boolean };
 type Customer = { id: string; name: string; phone: string | null };
 type CartLine = { product: Product; quantityMicros: number; discountMinor: number };
-type PaymentLine = { method: string; amountMinor: number; cashReceivedMinor?: number };
+type PaymentLine = { method: string; amountMinor: number; cashReceivedMinor?: number; reference?: string };
 type InventoryBalance = { productId: string; quantityMicros: number };
 type ReceiptData = {
   sale: { receiptNumber: string; createdAt: string | number; subtotalMinor: number; discountMinor: number; taxMinor: number; totalMinor: number };
   items: Array<{ productNameSnapshot: string; productSkuSnapshot: string; quantityMicros: number; unitPriceMinor: number; discountMinor: number; taxMinor: number; lineTotalMinor: number }>;
-  payments: Array<{ method: string; amountMinor: number; cashReceivedMinor: number | null }>;
+  payments: Array<{ method: string; amountMinor: number; cashReceivedMinor: number | null; reference?: string | null }>;
 };
-const roundHalfUp = (n: number, d: number) => Math.floor((n + d / 2) / d);
+const roundHalfUp = (n: bigint, d: bigint) => (n + d / BigInt(2)) / d;
+const MAX_SAFE_MINOR = BigInt(Number.MAX_SAFE_INTEGER);
+function parseMinorInput(raw: string): number | null {
+  const value = raw.trim();
+  if (!value) return 0;
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  const minor = BigInt(whole) * BigInt(100) + BigInt((fraction + "00").slice(0, 2));
+  return minor <= MAX_SAFE_MINOR ? Number(minor) : null;
+}
+function lineGrossMinor(line: CartLine): bigint {
+  return roundHalfUp(BigInt(line.product.sellingPriceMinor) * BigInt(line.quantityMicros), BigInt(1000000));
+}
+function lineTotalMinor(line: CartLine): bigint {
+  const taxable = lineGrossMinor(line) - BigInt(line.discountMinor);
+  return taxable + roundHalfUp(taxable * BigInt(line.product.taxRateBps), BigInt(10000));
+}
 const money = (minor: number) => `₹${(minor / 100).toFixed(2)}`;
+const moneyBigInt = (minor: bigint) => {
+  const negative = minor < BigInt(0);
+  const absolute = negative ? -minor : minor;
+  return `₹${negative ? "-" : ""}${absolute / BigInt(100)}.${(absolute % BigInt(100)).toString().padStart(2, "0")}`;
+};
 
 export default function PosPage() {
   const { businessId, storeId } = useBusinessContext();
@@ -69,13 +90,12 @@ export default function PosPage() {
 
   const stockByProduct = useMemo(() => new Map(balances.map((balance) => [balance.productId, balance.quantityMicros])), [balances]);
 
-  const total = useMemo(() => cart.reduce((sum, line) => {
-    const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000);
-    const taxable = gross - line.discountMinor;
-    return sum + taxable + roundHalfUp(taxable * line.product.taxRateBps, 10_000);
-  }, 0), [cart]);
-  const paymentTotal = useMemo(() => payments.reduce((sum, payment) => sum + payment.amountMinor, 0), [payments]);
-  const paymentDifference = total - paymentTotal;
+  const totalMinorBigInt = useMemo(() => cart.reduce((sum, line) => sum + lineTotalMinor(line), BigInt(0)), [cart]);
+  const totalIsSafe = totalMinorBigInt <= MAX_SAFE_MINOR;
+  const total = totalIsSafe ? Number(totalMinorBigInt) : 0;
+  const paymentTotalBigInt = useMemo(() => payments.reduce((sum, payment) => sum + BigInt(payment.amountMinor), BigInt(0)), [payments]);
+  const paymentTotalIsSafe = paymentTotalBigInt <= MAX_SAFE_MINOR;
+  const paymentDifference = BigInt(total) - paymentTotalBigInt;
   useEffect(() => {
     if (payments.length === 1) setPayments((current) => current.length === 1 ? [{ ...current[0], amountMinor: total, cashReceivedMinor: current[0].method === "cash" ? total : undefined }] : current);
   }, [total, payments.length]);
@@ -130,7 +150,7 @@ export default function PosPage() {
         body: {
           idempotencyKey, customerId: customerId || null,
           items: cart.map((line) => ({ productId: line.product.id, quantityMicros: line.quantityMicros, discountMinor: line.discountMinor })),
-          payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor, ...(payment.method === "cash" ? { cashReceivedMinor: payment.cashReceivedMinor ?? payment.amountMinor } : {}) }))
+          payments: payments.map((payment) => ({ method: payment.method, amountMinor: payment.amountMinor, ...(payment.method === "cash" ? { cashReceivedMinor: payment.cashReceivedMinor ?? payment.amountMinor } : {}), ...(payment.method === "upi" && payment.reference?.trim() ? { reference: payment.reference.trim() } : {}) }))
         }
       });
       setReceipt(`${result.sale.receiptNumber} · ${money(result.sale.totalMinor)}`);
@@ -147,21 +167,22 @@ export default function PosPage() {
       <section className="panel"><div className="panel-heading"><div><div className="eyebrow">NEW TRANSACTION</div><h2>Cart</h2></div><span className="count-chip">{cart.length} lines</span></div>
         <form onSubmit={scanBarcode} className="barcode-form"><label className="field"><span>Scan barcode</span><input autoFocus value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan or type barcode, then press Enter" /></label><button className="secondary-button">Find item</button></form>
         <form onSubmit={addLine} className="inline-form"><label className="field grow"><span>Product</span><select value={selectedProduct} onChange={(e) => setSelectedProduct(e.target.value)}><option value="">Select product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku} · Stock {(stockByProduct.get(p.id) ?? 0) / 1_000_000} {p.baseUnit}</option>)}</select></label><label className="field qty-field"><span>Qty</span><input type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></label><button className="secondary-button add-button">Add</button></form>
-        {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Available</th><th>Discount (₹)</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)} {line.product.baseUnit}</td><td>{((stockByProduct.get(line.product.id) ?? 0) / 1_000_000).toFixed(3)} {line.product.baseUnit}</td><td><input aria-label={"Discount for " + line.product.name + " in rupees"} type="number" min="0" step="0.01" max={(roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6) / 100).toFixed(2)} value={(line.discountMinor / 100).toFixed(2)} onChange={(e) => { const value = Number(e.target.value); const discountMinor = Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : 0; setCart((rows) => rows.map((row) => row.product.id === line.product.id ? { ...row, discountMinor } : row)); }} /></td><td>{money((() => { const gross = roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1e6); const taxable = gross - line.discountMinor; return taxable + roundHalfUp(taxable * line.product.taxRateBps, 10000); })())}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
+        {cart.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Qty</th><th>Available</th><th>Discount (₹)</th><th>Amount</th><th></th></tr></thead><tbody>{cart.map((line) => <tr key={line.product.id}><td><strong>{line.product.name}</strong><small>{line.product.sku}</small></td><td>{(line.quantityMicros / 1e6).toFixed(3)} {line.product.baseUnit}</td><td>{((stockByProduct.get(line.product.id) ?? 0) / 1_000_000).toFixed(3)} {line.product.baseUnit}</td><td><input aria-label={"Discount for " + line.product.name + " in rupees"} type="number" min="0" step="0.01" max={(Number(lineGrossMinor(line)) / 100).toFixed(2)} value={(line.discountMinor / 100).toFixed(2)} onChange={(e) => { const discountMinor = parseMinorInput(e.target.value); if (discountMinor === null) return; setCart((rows) => rows.map((row) => row.product.id === line.product.id ? { ...row, discountMinor } : row)); }} /></td><td>{moneyBigInt(lineTotalMinor(line))}</td><td><button className="icon-button" onClick={() => setCart((rows) => rows.filter((row) => row.product.id !== line.product.id))}>×</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><h3>Cart is empty</h3><p>Add products to begin checkout.</p></div>}
       </section>
-      <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><label className="field"><span>Customer (optional)</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label><div className="checkout-total"><span>Total due</span><strong>{money(total)}</strong></div><div className="field"><span>Payment allocations</span>
+      <aside className="panel checkout-panel"><div className="eyebrow">PAYMENT SUMMARY</div><h2>Checkout</h2><label className="field"><span>Customer (optional)</span><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</option>)}</select></label><div className="checkout-total"><span>Total due</span><strong>{totalIsSafe ? money(total) : "Amount exceeds supported range"}</strong></div><div className="field"><span>Payment allocations</span>
           {payments.map((payment, index) => <div className="inline-form" key={index}>
-            <label className="field grow"><span>Method {index + 1}</span><select value={payment.method} onChange={(e) => setPayments((current) => current.map((row, i) => i === index ? { ...row, method: e.target.value } : row))}><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
-            <label className="field qty-field"><span>Amount (₹)</span><input type="number" min="0" step="0.01" value={(payment.amountMinor / 100).toFixed(2)} onChange={(e) => { const value = Number(e.target.value); setPayments((current) => current.map((row, i) => i === index ? { ...row, amountMinor: Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : 0 } : row)); }} /></label>
+            <label className="field grow"><span>Method {index + 1}</span><select value={payment.method} onChange={(e) => setPayments((current) => current.map((row, i) => i === index ? { ...row, method: e.target.value, reference: e.target.value === "upi" ? row.reference : undefined } : row))}><option value="cash">Cash</option><option value="upi">Static QR (UPI)</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
+            <label className="field qty-field"><span>Amount (₹)</span><input type="number" min="0" step="0.01" value={(payment.amountMinor / 100).toFixed(2)} onChange={(e) => { const amountMinor = parseMinorInput(e.target.value); if (amountMinor === null) return; setPayments((current) => current.map((row, i) => i === index ? { ...row, amountMinor } : row)); }} /></label>
+            {payment.method === "upi" && <label className="field grow"><span>UTR / transaction reference (optional)</span><input maxLength={160} value={payment.reference ?? ""} placeholder="Enter UTR after QR payment" onChange={(e) => setPayments((current) => current.map((row, i) => i === index ? { ...row, reference: e.target.value } : row))} /></label>}
             {payments.length > 1 && <button type="button" className="icon-button" aria-label="Remove payment" onClick={() => setPayments((current) => current.filter((_, i) => i !== index))}>×</button>}
           </div>)}
           <button type="button" className="secondary-button" disabled={payments.length >= 5} onClick={() => setPayments((current) => [...current, { method: "upi", amountMinor: 0 }])}>Add payment method</button>
-          {payments.some((payment) => payment.method === "cash") && <label className="field"><span>Cash received (₹)</span><input type="number" min="0" step="0.01" value={((payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) / 100).toFixed(2)} onChange={(e) => { const value = Number(e.target.value); const cashReceivedMinor = Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : 0; setPayments((current) => current.map((row) => row.method === "cash" ? { ...row, cashReceivedMinor } : row)); }} /></label>}
+          {payments.some((payment) => payment.method === "cash") && <label className="field"><span>Cash received (₹)</span><input type="number" min="0" step="0.01" value={((payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) / 100).toFixed(2)} onChange={(e) => { const cashReceivedMinor = parseMinorInput(e.target.value); if (cashReceivedMinor === null) return; setPayments((current) => current.map((row) => row.method === "cash" ? { ...row, cashReceivedMinor } : row)); }} /></label>}
           {payments.some((payment) => payment.method === "cash") && <div className="receipt-meta"><span>Change due</span><strong>{money(Math.max(0, (payments.find((payment) => payment.method === "cash")?.cashReceivedMinor ?? payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0) - (payments.find((payment) => payment.method === "cash")?.amountMinor ?? 0)))}</strong></div>}
         </div>
-        <div className="checkout-total"><span>{paymentDifference === 0 ? "Payment allocated" : paymentDifference > 0 ? "Remaining to allocate" : "Over-allocated"}</span><strong>{money(Math.abs(paymentDifference))}</strong></div>
+        <div className="checkout-total"><span>{paymentDifference === BigInt(0) ? "Payment allocated" : paymentDifference > BigInt(0) ? "Remaining to allocate" : "Over-allocated"}</span><strong>{moneyBigInt(paymentDifference)}</strong></div>
         {error && <div className="inline-error">{error}</div>}{receipt && <div className="success-notice">Sale recorded: {receipt} <button type="button" className="secondary-button" onClick={() => window.print()}>Print receipt</button></div>}
-        <button className="primary-button" disabled={!isOnline || !cart.length || total <= 0 || loading || paymentDifference !== 0 || cart.some((line) => line.discountMinor < 0 || line.discountMinor > roundHalfUp(line.product.sellingPriceMinor * line.quantityMicros, 1_000_000)) || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
+        <button className="primary-button" disabled={!isOnline || !cart.length || !totalIsSafe || !paymentTotalIsSafe || total <= 0 || loading || paymentDifference !== BigInt(0) || cart.some((line) => line.discountMinor < 0 || BigInt(line.discountMinor) > lineGrossMinor(line)) || payments.some((payment) => !Number.isSafeInteger(payment.amountMinor) || payment.amountMinor <= 0 || (payment.method === "cash" && (!Number.isSafeInteger(payment.cashReceivedMinor ?? payment.amountMinor) || (payment.cashReceivedMinor ?? payment.amountMinor) < payment.amountMinor)))} onClick={checkout}>{loading ? "Processing…" : checkoutKey ? "Retry same checkout" : "Complete sale"}</button>
         {checkoutKey && <button type="button" className="text-button" disabled={loading} onClick={() => { if (window.confirm("Only discard this pending attempt after checking Sales history. If the original request was committed, starting with a new key could create a duplicate sale. Continue?")) setCheckoutKey(null); }}>Discard pending attempt…</button>}
         <p className="helper-text">An open store-day session is required before checkout. Stock shown is the latest server balance and may change at another counter. The API rechecks stock, prices and tax at checkout. Split payment allocations must add up exactly to the sale total. Cash received is recorded separately from the cash amount applied to the bill; change is not counted as store revenue. POS checkout is online-only; if a response is uncertain, retry the same checkout. After a page reload, check Sales history before starting a new sale. <span aria-live="polite">{isOnline ? "Connected" : "Offline — checkout disabled until connection returns."}</span></p>
       </aside>
@@ -181,7 +202,7 @@ export default function PosPage() {
       <div className="receipt-meta receipt-total"><strong>Total</strong><strong>{money(receiptData.sale.totalMinor)}</strong></div>
       <hr />
       <strong>Payment</strong>
-      {receiptData.payments.map((payment, index) => <div className="receipt-meta" key={index}><span>{payment.method.replace("_", " ").toUpperCase()}</span><span>{money(payment.amountMinor)}</span></div>)}
+      {receiptData.payments.map((payment, index) => <div className="receipt-meta" key={index}><span>{payment.method === "upi" ? "STATIC QR (UPI)" : payment.method.replace("_", " ").toUpperCase()}</span><span>{money(payment.amountMinor)}</span>{payment.reference && <small>UTR: {payment.reference}</small>}</div>)}
       {receiptData.payments.some((payment) => payment.method === "cash" && payment.cashReceivedMinor !== null) && <><div className="receipt-meta"><span>Cash received</span><span>{money(receiptData.payments.filter((payment) => payment.method === "cash").reduce((sum, payment) => sum + (payment.cashReceivedMinor ?? payment.amountMinor), 0))}</span></div><div className="receipt-meta"><span>Change</span><span>{money(receiptData.payments.filter((payment) => payment.method === "cash").reduce((sum, payment) => sum + (payment.cashReceivedMinor ?? payment.amountMinor) - payment.amountMinor, 0))}</span></div></>}
       <footer>Thank you for shopping with us.</footer>
     </div>}

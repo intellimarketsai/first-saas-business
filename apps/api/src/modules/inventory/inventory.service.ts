@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import {
   auditEvents, inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
 } from "../../db/schema.js";
@@ -192,11 +192,21 @@ export async function listProducts(db: any, context: RetailBusinessContext, sear
     options.categoryId ? eq(products.categoryId, options.categoryId) : undefined,
     term ? or(like(products.name, `%${term}%`), like(products.sku, `%${term}%`)) : undefined
   )).orderBy(asc(products.name)).limit(safeLimit);
-  return Promise.all(rows.map(async (product: { id: string }) => {
-    const rows = await db.select({ barcode: productBarcodes.barcode }).from(productBarcodes).where(and(eq(productBarcodes.businessId, context.businessId), eq(productBarcodes.productId, product.id))).orderBy(asc(productBarcodes.barcode));
-    const barcodes = rows.map((row: { barcode: string }) => row.barcode);
+  if (!rows.length) return [];
+  const productIds = rows.map((product: { id: string }) => product.id);
+  const barcodeRows = await db.select({ productId: productBarcodes.productId, barcode: productBarcodes.barcode })
+    .from(productBarcodes).where(and(eq(productBarcodes.businessId, context.businessId), inArray(productBarcodes.productId, productIds)))
+    .orderBy(asc(productBarcodes.barcode));
+  const barcodesByProduct = new Map<string, string[]>();
+  for (const row of barcodeRows) {
+    const barcodes = barcodesByProduct.get(row.productId) ?? [];
+    barcodes.push(row.barcode);
+    barcodesByProduct.set(row.productId, barcodes);
+  }
+  return rows.map((product: { id: string }) => {
+    const barcodes = barcodesByProduct.get(product.id) ?? [];
     return { ...product, barcode: barcodes[0] ?? null, barcodes };
-  }));
+  });
 }
 
 export async function updateProduct(db: any, context: RetailBusinessContext, productId: string, input: ProductInput & { isActive?: boolean }) {

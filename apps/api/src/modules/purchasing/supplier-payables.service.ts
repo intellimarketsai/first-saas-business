@@ -63,11 +63,16 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
     )).limit(1);
     if (!supplier) throw new SupplierPayableValidationError("Supplier not found or inactive in this business.");
     if (goodsReceiptId) {
-      const [receipt] = await tx.select({ id: goodsReceipts.id }).from(goodsReceipts).where(and(
+      const [receipt] = await tx.select({ id: goodsReceipts.id, totalCostMinor: goodsReceipts.totalCostMinor }).from(goodsReceipts).where(and(
         eq(goodsReceipts.id, goodsReceiptId), eq(goodsReceipts.businessId, context.businessId),
         eq(goodsReceipts.storeId, storeId), eq(goodsReceipts.supplierId, input.supplierId)
       )).limit(1);
       if (!receipt) throw new SupplierPayableValidationError("Linked goods receipt must belong to the selected supplier, business and store.");
+      const [alreadyInvoiced] = await tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(and(
+        eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId),
+        eq(supplierInvoices.goodsReceiptId, goodsReceiptId)
+      )).limit(1);
+      if (alreadyInvoiced) throw new SupplierPayableConflictError("This goods receipt already has a supplier invoice linked.");
     }
     const [duplicate] = await tx.select({ id: supplierInvoices.id }).from(supplierInvoices).where(and(
       eq(supplierInvoices.businessId, context.businessId), eq(supplierInvoices.storeId, storeId),
@@ -80,10 +85,23 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       goodsReceiptId, invoiceNumber, totalMinor: input.totalMinor, dueDate,
       recordedByUserId: context.userId, idempotencyKey, requestFingerprint: fingerprint
     }).returning();
+    let invoiceLines: Array<{ accountCode: string; debitMinor?: number; creditMinor?: number }> = [];
+    if (goodsReceiptId) {
+      const [receipt] = await tx.select({ totalCostMinor: goodsReceipts.totalCostMinor }).from(goodsReceipts).where(and(
+        eq(goodsReceipts.id, goodsReceiptId), eq(goodsReceipts.businessId, context.businessId), eq(goodsReceipts.storeId, storeId)
+      )).limit(1);
+      if (!receipt) throw new SupplierPayableValidationError("Linked goods receipt was not found.");
+      const receivedValue = receipt.totalCostMinor;
+      if (receivedValue > 0) invoiceLines.push({ accountCode: "2010", debitMinor: receivedValue });
+      if (input.totalMinor > receivedValue) invoiceLines.push({ accountCode: "5100", debitMinor: input.totalMinor - receivedValue });
+      else if (receivedValue > input.totalMinor) invoiceLines.push({ accountCode: "5100", creditMinor: receivedValue - input.totalMinor });
+      invoiceLines.push({ accountCode: "2000", creditMinor: input.totalMinor });
+    } else {
+      invoiceLines = [{ accountCode: "1200", debitMinor: input.totalMinor }, { accountCode: "2000", creditMinor: input.totalMinor }];
+    }
     await postJournalEntryInTransaction(tx, context, {
-      idempotencyKey: `supplier-invoice:${id}`, description: `Supplier invoice ${invoiceNumber}`,
-      sourceType: "supplier_invoice", sourceId: id,
-      lines: [{ accountCode: "1200", debitMinor: input.totalMinor }, { accountCode: "2000", creditMinor: input.totalMinor }]
+      idempotencyKey: "supplier-invoice:" + id, description: "Supplier invoice " + invoiceNumber,
+      sourceType: "supplier_invoice", sourceId: id, lines: invoiceLines
     });
     await tx.insert(auditEvents).values({
       id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,

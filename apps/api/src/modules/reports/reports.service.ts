@@ -237,8 +237,8 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
     )))))
   ]);
 
-  const saleIds = salesRows.map((row) => row.id);
-  const returnIds = returnRows.map((row) => row.id);
+  const saleIds = salesRows.map((row: any) => row.id);
+  const returnIds = returnRows.map((row: any) => row.id);
   const [paymentRows, refundRows, itemRows, returnItemRows, balanceRows, reorderRows, invoiceRows] = await Promise.all([
     saleIds.length ? db.select().from(salePayments).where(and(
       eq(salePayments.businessId, context.businessId), inArray(salePayments.storeId, storeIds),
@@ -352,9 +352,9 @@ export async function getBusinessIntelligence(db: any, context: BusinessIntellig
   })).sort((a, b) => b.netSalesMinor - a.netSalesMinor).slice(0, 10);
 
   const byStore = accessibleStores.map((store) => {
-    const storeSales = salesRows.filter((row) => row.storeId === store.id);
-    const storeReturns = returnRows.filter((row) => row.storeId === store.id);
-    const storeExpenses = expenseRows.filter((row) => row.storeId === store.id);
+    const storeSales = salesRows.filter((row: any) => row.storeId === store.id);
+    const storeReturns = returnRows.filter((row: any) => row.storeId === store.id);
+    const storeExpenses = expenseRows.filter((row: any) => row.storeId === store.id);
     const gross = total(storeSales, "totalMinor");
     const refunds = total(storeReturns, "refundTotalMinor");
     return {

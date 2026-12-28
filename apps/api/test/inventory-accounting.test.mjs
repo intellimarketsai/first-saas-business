@@ -25,6 +25,7 @@ test("opening, shrinkage, count variance, receipt and invoice matching post bala
     await recordInventoryMovement(db, context, { productId: product.id, movementType: "damage", quantityDeltaMicros: -1_000_000, unitCostMinor: 5000, idempotencyKey: "damage-" + suffix });
 
     const receipt = await receiveGoods(db, context, { supplierId: supplier.id, idempotencyKey: "receipt-" + suffix, items: [{ productId: product.id, quantityMicros: 5_000_000, unitCostMinor: 6000 }] });
+    await assert.rejects(createSupplierInvoice(db, context, { supplierId: supplier.id, invoiceNumber: "UNLINKED-" + suffix.slice(0, 8), totalMinor: 30000, idempotencyKey: "unlinked-" + suffix }));
     const invoice = await createSupplierInvoice(db, context, { supplierId: supplier.id, invoiceNumber: "INV-" + suffix.slice(0, 8), totalMinor: 31_000, goodsReceiptId: receipt.receipt.id, idempotencyKey: "invoice-" + suffix });
     assert.equal(invoice.replayed, false);
 

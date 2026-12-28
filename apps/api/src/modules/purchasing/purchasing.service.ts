@@ -6,6 +6,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 import type { RetailBusinessContext } from "../inventory/inventory.service.js";
 
 const SCALE = 1_000_000n;
@@ -161,6 +162,14 @@ export async function receiveGoods(db: any, context: RetailBusinessContext, inpu
       purchaseOrderId: input.purchaseOrderId ?? null, receiptNumber, receivedByUserId: context.userId, totalCostMinor,
       idempotencyKey, requestFingerprint: fingerprint, receivedAt: now
     }).returning();
+
+    if (totalCostMinor > 0) {
+      await postJournalEntryInTransaction(tx, context, {
+        idempotencyKey: "goods-receipt:" + receiptId, description: "Goods receipt " + receiptNumber,
+        sourceType: "goods_receipt", sourceId: receiptId,
+        lines: [{ accountCode: "1200", debitMinor: totalCostMinor }, { accountCode: "2010", creditMinor: totalCostMinor }]
+      });
+    }
 
     for (const item of pricedItems) {
       const [balance] = await tx.select().from(inventoryBalances).where(and(

@@ -116,7 +116,7 @@ export async function listSupplierInvoices(db: any, context: RetailBusinessConte
     eq(supplierInvoicePayments.storeId, storeId),
     inArray(supplierInvoicePayments.supplierInvoiceId, invoiceIds)
   )).groupBy(supplierInvoicePayments.supplierInvoiceId);
-  const paidByInvoice = new Map(paidRows.map((row: { supplierInvoiceId: string; total: number }) => [row.supplierInvoiceId, Number(row.total)]));
+  const paidByInvoice = new Map<string, number>(paidRows.map((row: { supplierInvoiceId: string; total: number }): [string, number] => [row.supplierInvoiceId, Number(row.total)]));
   return rows.map((row: { invoice: { id: string; totalMinor: number }; supplierName: string }) => {
     const paidMinor = paidByInvoice.get(row.invoice.id) ?? 0;
     return { ...row.invoice, supplierName: row.supplierName, paidMinor, balanceDueMinor: row.invoice.totalMinor - paidMinor };

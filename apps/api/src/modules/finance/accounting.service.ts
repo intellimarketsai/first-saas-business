@@ -152,7 +152,7 @@ export async function getTrialBalance(db:any,context:RetailBusinessContext,asOf:
 export async function getProfitAndLoss(db:any,context:RetailBusinessContext,from:string,to:string) {
   assertPermission(context,"finance.manage"); if(!validDate(from)||!validDate(to)||from>to) throw new AccountingValidationError("Provide a valid date range (YYYY-MM-DD).");
   const rows=(await ledgerRows(db,context,from,to)).filter((row:any)=>["revenue","expense"].includes(row.accountType));
-  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);return {...v,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(v.accountType==="revenue"?credits-debits:debits-credits,"Account balance")};});
+  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);const {debits: _debits,credits: _credits,...account}=v;return {...account,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(v.accountType==="revenue"?credits-debits:debits-credits,"Account balance")};});
   const revenueMinor=reportSafeMinor(accounts.filter(a=>a.accountType==="revenue").reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Revenue total");
   const expensesMinor=reportSafeMinor(accounts.filter(a=>a.accountType==="expense").reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Expense total");
   return {from,to,accounts,revenueMinor,expensesMinor,netProfitMinor:reportSafeMinor(BigInt(revenueMinor)-BigInt(expensesMinor),"Net profit")};
@@ -160,7 +160,7 @@ export async function getProfitAndLoss(db:any,context:RetailBusinessContext,from
 export async function getBalanceSheet(db:any,context:RetailBusinessContext,asOf:string) {
   assertPermission(context,"finance.manage"); if(!validDate(asOf)) throw new AccountingValidationError("As-of date must be YYYY-MM-DD.");
   const rows=await ledgerRows(db,context,undefined,asOf);
-  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);return {...v,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(["asset","expense"].includes(v.accountType)?debits-credits:credits-debits,"Account balance")};});
+  const accounts=reportTotals(rows).map(v=>{const debits=BigInt(v.debits),credits=BigInt(v.credits);const {debits: _debits,credits: _credits,...account}=v;return {...account,debitsMinor:reportSafeMinor(debits,"Account debits"),creditsMinor:reportSafeMinor(credits,"Account credits"),balanceMinor:reportSafeMinor(["asset","expense"].includes(v.accountType)?debits-credits:credits-debits,"Account balance")};});
   const sum=(values:any[])=>reportSafeMinor(values.reduce((n,a)=>n+BigInt(a.balanceMinor),0n),"Balance sheet total");
   const currentEarnings=reportSafeMinor(accounts.filter(a=>["revenue","expense"].includes(a.accountType)).reduce((n,a)=>n+(a.accountType==="revenue"?BigInt(a.balanceMinor):-BigInt(a.balanceMinor)),0n),"Current earnings");
   const permanent=accounts.filter(a=>["asset","liability","equity"].includes(a.accountType));

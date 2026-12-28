@@ -16,6 +16,7 @@ const DEFAULT_ACCOUNTS = [
   ["3100","Opening Balances & Retained Earnings","equity","credit"],
   ["4000","Sales Revenue","revenue","credit"],
   ["4050","Sales Returns & Allowances","revenue","debit"],
+  ["5000","Cost of Goods Sold","expense","debit"],
   ["6000","Operating Expenses","expense","debit"]
 ] as const;
 

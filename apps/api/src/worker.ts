@@ -1145,7 +1145,7 @@ app.get("/customers", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/customers/:customerId", async (c) => {
-  try { const ctx = await workerContext(c); const result = await getCustomer(getDatabase(c.env).db, ctx, c.req.param("customerId")); return result ? c.json({ customer: result }) : c.json({ error: "Customer not found." }, 404); }
+  try { const ctx = await workerContext(c); const result = await getCustomer(getDatabase(c.env).db, ctx, c.req.param("customerId")); return result ? c.json(result) : c.json({ error: "Customer not found." }, 404); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/team/members", async (c) => {
@@ -1153,7 +1153,7 @@ app.get("/team/members", async (c) => {
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/plans", async (c) => {
-  try { return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db) }); }
+  try { const ctx = await workerContext(c); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/subscription", async (c) => {

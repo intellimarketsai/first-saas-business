@@ -5,6 +5,7 @@ import {
 } from "../../db/schema.js";
 import { assertPermission } from "../business/business.service.js";
 import { withSqliteWriteRetry, withStoreWriteLock } from "../../db/sqlite-retry.js";
+import { postJournalEntryInTransaction } from "../finance/accounting.service.js";
 
 export type RetailBusinessContext = {
   businessId: string;
@@ -139,7 +140,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       return { movement: existing, balance, replayed: true };
     }
 
-    const [product] = await tx.select({ id: products.id }).from(products).where(and(
+    const [product] = await tx.select({ id: products.id, costPriceMinor: products.costPriceMinor }).from(products).where(and(
       eq(products.id, input.productId), eq(products.businessId, context.businessId),
       eq(products.isActive, true)
     )).limit(1);
@@ -179,6 +180,22 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       idempotencyKey, actorUserId: context.userId, note: input.note?.trim() || null,
       occurredAt: input.occurredAt ?? now
     }).returning();
+    if (["opening", "damage", "adjustment"].includes(input.movementType)) {
+      const effectiveUnitCostMinor = unitCostMinor || product.costPriceMinor;
+      const movementValue = (BigInt(effectiveUnitCostMinor) * BigInt(Math.abs(input.quantityDeltaMicros)) + 500_000n) / 1_000_000n;
+      if (movementValue > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
+      const valueMinor = Number(movementValue);
+      if (valueMinor > 0) {
+        const lines = input.movementType === "opening"
+          ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "3100", creditMinor: valueMinor }]
+          : input.movementType === "damage"
+            ? [{ accountCode: "6100", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }]
+            : input.quantityDeltaMicros > 0
+              ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "5050", creditMinor: valueMinor }]
+              : [{ accountCode: "5050", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }];
+        await postJournalEntryInTransaction(tx, context, { idempotencyKey: "inventory-movement:" + movement.id, description: input.movementType === "opening" ? "Opening inventory valuation" : input.movementType === "damage" ? "Inventory damage / shrinkage" : "Inventory count adjustment", sourceType: "inventory_movement", sourceId: movement.id, lines });
+      }
+    }
     return { movement, balance: updatedBalance, replayed: false };
   }, { behavior: "immediate" })));
 }

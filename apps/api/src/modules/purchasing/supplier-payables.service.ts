@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   auditEvents, goodsReceipts, supplierInvoicePayments, supplierInvoices, suppliers
 } from "../../db/schema.js";
@@ -62,6 +62,17 @@ export async function createSupplierInvoice(db: any, context: RetailBusinessCont
       eq(suppliers.isActive, true)
     )).limit(1);
     if (!supplier) throw new SupplierPayableValidationError("Supplier not found or inactive in this business.");
+    if (!goodsReceiptId) {
+      const [unmatchedReceipt] = await tx.select({ id: goodsReceipts.id }).from(goodsReceipts).leftJoin(supplierInvoices, and(
+        eq(supplierInvoices.businessId, goodsReceipts.businessId),
+        eq(supplierInvoices.storeId, goodsReceipts.storeId),
+        eq(supplierInvoices.goodsReceiptId, goodsReceipts.id)
+      )).where(and(
+        eq(goodsReceipts.businessId, context.businessId), eq(goodsReceipts.storeId, storeId),
+        eq(goodsReceipts.supplierId, input.supplierId), isNull(supplierInvoices.id)
+      )).limit(1);
+      if (unmatchedReceipt) throw new SupplierPayableValidationError("Link this supplier invoice to its outstanding goods receipt before posting another inventory debit.");
+    }
     if (goodsReceiptId) {
       const [receipt] = await tx.select({ id: goodsReceipts.id, totalCostMinor: goodsReceipts.totalCostMinor }).from(goodsReceipts).where(and(
         eq(goodsReceipts.id, goodsReceiptId), eq(goodsReceipts.businessId, context.businessId),

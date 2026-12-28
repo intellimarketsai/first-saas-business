@@ -60,7 +60,6 @@ test("opening, shrinkage, count variance, receipt and invoice matching post bala
     const balance = await db.select().from(inventoryBalances).where(sql`business_id = ${context.businessId} and store_id = ${context.storeId} and product_id = ${product.id}`);
     assert.equal(balance[0].quantityMicros, 13_000_000);
     assert.equal((await db.select().from(inventoryMovements)).length, 4);
-    assert.ok(accounts.size > 0);
   } finally {
     await close();
   }

@@ -667,14 +667,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       const context = await authorizedBusinessContext(database, identity, request, true);
       const toMinor = (value: unknown) => {
         const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
-        if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
+        if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
         const minor = Math.round(Number(raw) * 100);
         if (!Number.isSafeInteger(minor)) throw new CatalogueValidationError("Price exceeds the supported integer-paise range.");
         return minor;
       };
       const toMicros = (value: unknown) => {
         const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "0";
-        if (!/^\d+(?:\.\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must have at most 6 decimal places.");
+        if (!/^\\d+(?:\\.\\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must have at most 6 decimal places.");
         const micros = Math.round(Number(raw) * 1000000);
         if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
         return micros;
@@ -1396,8 +1396,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
         type: "object", additionalProperties: false,
         required: ["from", "to"],
         properties: {
-          from: { type: "string", pattern: "^\\\d{4}-\\\d{2}-\\\d{2}$" },
-          to: { type: "string", pattern: "^\\\d{4}-\\\d{2}-\\\d{2}$" },
+          from: { type: "string", pattern: "^\\\\d{4}-\\\\d{2}-\\\\d{2}$" },
+          to: { type: "string", pattern: "^\\\\d{4}-\\\\d{2}-\\\\d{2}$" },
           scope: { type: "string", enum: ["current_store", "accessible_stores"] }
         }
       }
@@ -1614,7 +1614,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
               phone: { type: ["string", "null"], maxLength: 30 },
               jobTitle: { type: ["string", "null"], maxLength: 80 },
               employmentType: { type: ["string", "null"], enum: ["full_time", "part_time", "contract", "temporary", null] },
-              startDate: { type: ["string", "null"], pattern: "^\d{4}-\d{2}-\d{2}$" },
+              startDate: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
               notes: { type: ["string", "null"], maxLength: 1000 }
             }
           }
@@ -1788,7 +1788,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           supplierId: { type: "string", minLength: 1 },
           invoiceNumber: { type: "string", minLength: 1, maxLength: 100 },
           totalMinor: { type: "integer", minimum: 1 },
-          dueDate: { type: ["string", "null"], pattern: "^\d{4}-\d{2}-\d{2}$" },
+          dueDate: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
           goodsReceiptId: { type: ["string", "null"], minLength: 1 },
           idempotencyKey: { type: "string", minLength: 1, maxLength: 160 }
         }

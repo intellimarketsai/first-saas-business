@@ -3,7 +3,7 @@
 import { useMemo, useState, type ChangeEvent } from "react";
 import { apiRequest } from "@/lib/api";
 
-type Category = { id: string; name: string };
+type Category = { id: string; name: string; isActive?: boolean };
 type Props = { businessId: string; categories: Category[]; onClose: () => void; onImported: () => Promise<void> };
 type Field = "name" | "sku" | "barcode" | "category" | "cost_price_inr" | "selling_price_inr" | "opening_stock" | "unit";
 type CsvRow = { line: number; values: string[] };
@@ -18,7 +18,7 @@ const fields: { key: Field; label: string; aliases: string[] }[] = [
   { key:"opening_stock",label:"Opening stock",aliases:["opening_stock","opening stock","stock","quantity","qty","on hand"] },
   { key:"unit",label:"Unit",aliases:["unit","uom","base unit"] }
 ];
-const template="name,sku,barcode,category,cost_price_inr,selling_price_inr,opening_stock,unit\nRice 1 kg,RICE-001,8901234567890,Grocery,48.50,60.00,25,kg\n";
+const template="name,sku,barcode,category,cost_price_inr,selling_price_inr,opening_stock,unit\nRice 1 kg,RICE-001,8901234567890,,48.50,60.00,25,kg\n";
 function parseCsv(source:string):string[][] {
   const text=source.replace(/^\uFEFF/,""); const rows:string[][]=[]; let row:string[]=[],cell="",quoted=false;
   for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell="";}else cell+=ch;}
@@ -42,14 +42,14 @@ export function ProductsCsvImport({businessId,categories,onClose,onImported}:Pro
    if(sku&&seenSku.has(sku))errors.push("Duplicate SKU in this file");if(sku)seenSku.add(sku);
    if(barcode&&seenBarcode.has(barcode))errors.push("Duplicate barcode in this file");if(barcode)seenBarcode.add(barcode);
    if(values.unit.trim()&&!["each","g","kg","ml","l","pack","box","metre"].includes(values.unit.trim().toLowerCase()))errors.push("Unsupported unit");
-   if(values.category.trim()&&!categories.some(c=>c.name.toLowerCase()===values.category.trim().toLowerCase()))errors.push("Unknown category");
+   if(values.category.trim()&&!categories.some(c=>c.isActive!==false&&c.name.toLowerCase()===values.category.trim().toLowerCase()))errors.push("Unknown category");
    return {line:row.line,values,errors};
   });
  },[rows,mapping,categories]);
  async function chooseFile(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value="";if(!file)return;setError("");setSummary(null);try{if(!file.name.toLowerCase().endsWith(".csv"))throw new Error("Choose a .csv file.");const parsed=parseCsv(await file.text());if(parsed.length<2)throw new Error("CSV needs a header and at least one data row.");const nextHeaders=parsed[0].map(h=>h.trim());setHeaders(nextHeaders);setRows(parsed.slice(1).map((values,i)=>({line:i+2,values})));const normalized=nextHeaders.map(h=>h.toLowerCase().trim());const next:Partial<Record<Field,number>>={};for(const f of fields){const idx=normalized.findIndex(h=>f.aliases.includes(h));if(idx>=0)next[f.key]=idx;}setMapping(next);}catch(err){setError(err instanceof Error?err.message:"Unable to read CSV.");setHeaders([]);setRows([]);}}
  const valid=preview.filter(r=>!r.errors.length);const invalid=preview.length-valid.length;
  async function upload(){if(!valid.length)return;setBusy(true);setError("");setSummary(null);let created=0,skipped=0,failed=0;const errors:string[]=[];try{
-  for(let i=0;i<valid.length;i+=50){const batch=valid.slice(i,i+50).map(r=>({name:r.values.name.trim(),sku:r.values.sku.trim(),barcode:r.values.barcode.trim()||null,categoryId:r.values.category.trim()?categories.find(c=>c.name.toLowerCase()===r.values.category.trim().toLowerCase())?.id??null:null,cost_price_inr:r.values.cost_price_inr.trim()||"0",selling_price_inr:r.values.selling_price_inr.trim(),opening_stock:r.values.opening_stock.trim()||"0",unit:r.values.unit.trim().toLowerCase()||"each",sourceRow:r.line}));
+  for(let i=0;i<valid.length;i+=50){const batch=valid.slice(i,i+50).map(r=>({name:r.values.name.trim(),sku:r.values.sku.trim(),barcode:r.values.barcode.trim()||null,categoryId:r.values.category.trim()?categories.find(c=>c.isActive!==false&&c.name.toLowerCase()===r.values.category.trim().toLowerCase())?.id??null:null,cost_price_inr:r.values.cost_price_inr.trim()||"0",selling_price_inr:r.values.selling_price_inr.trim(),opening_stock:r.values.opening_stock.trim()||"0",unit:r.values.unit.trim().toLowerCase()||"each",sourceRow:r.line}));
    const result=await apiRequest<{results:{row:number;status:"created"|"skipped_duplicate"|"error";message?:string}[]}>("/products/import-batch",{method:"POST",businessId,body:{items:batch}});
    for(const item of result.results){if(item.status==="created")created++;else if(item.status==="skipped_duplicate")skipped++;else{failed++;if(errors.length<12)errors.push("CSV row "+item.row+": "+(item.message??"Import failed"));}}
    setProgress(Math.min(i+batch.length,valid.length));

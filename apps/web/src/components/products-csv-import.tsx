@@ -4,7 +4,7 @@ import { useMemo, useState, type ChangeEvent } from "react";
 import { apiRequest } from "@/lib/api";
 
 type Category = { id: string; name: string; isActive?: boolean };
-type Props = { businessId: string; categories: Category[]; onClose: () => void; onImported: () => Promise<void> };
+type Props = { businessId: string; storeId: string | null; categories: Category[]; onClose: () => void; onImported: () => Promise<void> };
 type Field = "name" | "sku" | "barcode" | "category" | "cost_price_inr" | "selling_price_inr" | "opening_stock" | "unit";
 type CsvRow = { line: number; values: string[] };
 type PreviewRow = { line: number; values: Record<Field,string>; errors: string[] };
@@ -29,7 +29,7 @@ function normalizeUnit(value:string){const unit=value.trim().toLowerCase();retur
 function moneyMinor(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))return null;const n=Number(value);const minor=Math.round(n*100);return Number.isSafeInteger(minor)&&minor>=0?minor:null;}
 function stockMicros(value:string){if(!/^\d+(?:\.\d{1,6})?$/.test(value.trim()))return null;const n=Number(value);const micros=Math.round(n*1_000_000);return Number.isSafeInteger(micros)&&micros>=0?micros:null;}
 function downloadSample(){const url=URL.createObjectURL(new Blob([template],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="products-opening-stock-sample.csv";a.click();URL.revokeObjectURL(url);}
-export function ProductsCsvImport({businessId,categories,onClose,onImported}:Props){
+export function ProductsCsvImport({businessId,storeId,categories,onClose,onImported}:Props){
  const [headers,setHeaders]=useState<string[]>([]),[rows,setRows]=useState<CsvRow[]>([]),[mapping,setMapping]=useState<Partial<Record<Field,number>>>({});
  const [busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[summary,setSummary]=useState<{created:number;skipped:number;failed:number;errors:string[]}|null>(null),[error,setError]=useState("");
  const preview=useMemo<PreviewRow[]>(()=>{
@@ -49,9 +49,9 @@ export function ProductsCsvImport({businessId,categories,onClose,onImported}:Pro
  },[rows,mapping,categories]);
  async function chooseFile(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value="";if(!file)return;setError("");setSummary(null);try{if(!file.name.toLowerCase().endsWith(".csv"))throw new Error("Choose a .csv file.");const parsed=parseCsv(await file.text());if(parsed.length<2)throw new Error("CSV needs a header and at least one data row.");const nextHeaders=parsed[0].map(h=>h.trim());setHeaders(nextHeaders);setRows(parsed.slice(1).map((values,i)=>({line:i+2,values})));const normalized=nextHeaders.map(h=>h.toLowerCase().trim());const next:Partial<Record<Field,number>>={};for(const f of fields){const idx=normalized.findIndex(h=>f.aliases.includes(h));if(idx>=0)next[f.key]=idx;}setMapping(next);}catch(err){setError(err instanceof Error?err.message:"Unable to read CSV.");setHeaders([]);setRows([]);}}
  const valid=preview.filter(r=>!r.errors.length);const invalid=preview.length-valid.length;
- async function upload(){if(!valid.length)return;setBusy(true);setError("");setSummary(null);let created=0,skipped=0,failed=0;const errors:string[]=[];try{
+ async function upload(){if(!storeId){setError("Select a store before importing products.");return;}if(!valid.length)return;setBusy(true);setError("");setSummary(null);let created=0,skipped=0,failed=0;const errors:string[]=[];try{
   for(let i=0;i<valid.length;i+=50){const batch=valid.slice(i,i+50).map(r=>({name:r.values.name.trim(),sku:r.values.sku.trim(),barcode:r.values.barcode.trim()||null,cost_price_inr:r.values.cost_price_inr.trim()||"0",selling_price_inr:r.values.selling_price_inr.trim(),opening_stock:r.values.opening_stock.trim()||"0",unit:normalizeUnit(r.values.unit)||"each",categoryName:r.values.category.trim()||null,sourceRow:r.line}));
-   const result=await apiRequest<{results:{row:number;status:"created"|"skipped_duplicate"|"error";message?:string}[]}>("/products/import-batch",{method:"POST",businessId,body:{items:batch}});
+   const result=await apiRequest<{results:{row:number;status:"created"|"skipped_duplicate"|"error";message?:string}[]}>("/products/import-batch",{method:"POST",businessId,storeId,body:{items:batch}});
    for(const item of result.results){if(item.status==="created")created++;else if(item.status==="skipped_duplicate")skipped++;else{failed++;if(errors.length<12)errors.push("CSV row "+item.row+": "+(item.message??"Import failed"));}}
    setProgress(Math.min(i+batch.length,valid.length));
   }
@@ -68,7 +68,7 @@ export function ProductsCsvImport({businessId,categories,onClose,onImported}:Pro
     <div className="table-wrap csv-preview-table"><table className="data-table"><thead><tr><th>CSV row</th><th>Name</th><th>SKU</th><th>Barcode</th><th>Cost ₹</th><th>Selling ₹</th><th>Opening stock</th><th>Unit</th><th>Validation</th></tr></thead><tbody>{preview.slice(0,20).map(r=><tr key={r.line}><td>{r.line}</td><td>{r.values.name||"—"}</td><td>{r.values.sku||"—"}</td><td>{r.values.barcode||"—"}</td><td>{r.values.cost_price_inr||"0"}</td><td>{r.values.selling_price_inr||"—"}</td><td>{r.values.opening_stock||"0"}</td><td>{r.values.unit.trim()?(normalizeUnit(r.values.unit)!==r.values.unit.trim().toLowerCase()?r.values.unit.trim()+" → "+normalizeUnit(r.values.unit):normalizeUnit(r.values.unit)):"each"}</td><td className={r.errors.length?"csv-row-errors":"muted"}>{r.errors.length?r.errors.join("; "):(r.values.category.trim()&&!categories.some(c=>c.isActive!==false&&c.name.trim().toLowerCase()===r.values.category.trim().toLowerCase())?"New category · Ready":"Ready")}</td></tr>)}</tbody></table></div>
     {rows.length>20&&<p className="muted">Showing first 20 of {rows.length} rows.</p>}
     {busy&&<div className="csv-progress"><div><span>Importing {progress} / {valid.length} products…</span><span>{valid.length?Math.round(progress/valid.length*100):0}%</span></div><div className="csv-progress-track"><span style={{width:(valid.length?progress/valid.length*100:0)+"%"}}/></div></div>}
-    <div className="form-actions"><button className="primary-button" disabled={busy||!valid.length} onClick={()=>void upload()}>{busy?"Importing…":"Import "+valid.length+" valid rows"}</button><button className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button></div>
+    {!storeId&&<div className="inline-error" role="alert">Select a store before importing products.</div>}\n    <div className="form-actions"><button className="primary-button" disabled={busy||!valid.length||!storeId} onClick={()=>void upload()}>{busy?"Importing…":"Import "+valid.length+" valid rows"}</button><button className="secondary-button" disabled={busy} onClick={onClose}>Cancel</button></div>
    </>}
    {error&&<div className="inline-error" role="alert">{error}</div>}
    {summary&&<div className="csv-import-summary" role="status"><strong>Import complete</strong><p>{summary.created} created · {summary.skipped} skipped as duplicates · {summary.failed} failed</p>{summary.errors.length>0&&<ul>{summary.errors.map((v,i)=><li key={i}>{v}</li>)}</ul>}</div>}

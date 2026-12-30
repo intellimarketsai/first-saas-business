@@ -31,7 +31,7 @@ function expandGenerated(routes) {
 
 function key(route) { return `${route.method} ${route.path}`; }
 
-test("Hono Worker covers every Fastify runtime route (96/96)", () => {
+test("Hono Worker covers every Fastify runtime route (97/97)", () => {
   const fastifyRoutes = expandGenerated(routeRegistrations(fastify));
   const workerRoutes = expandGenerated(routeRegistrations(worker));
   const fastifySet = new Set(fastifyRoutes.map(key));

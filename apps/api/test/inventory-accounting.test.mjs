@@ -138,6 +138,33 @@ test("opening-stock adjustment notes post to Opening Balance Equity while ordina
 });
 
 
+test("CSV import keeps each product and opening journal atomic without nested transaction helpers", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: "csv-atomic-" + suffix + "@example.test", displayName: "CSV Atomic Tester", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "CSV Atomic Mart", storeName: "Main Store", storeCode: "CA-" + suffix.slice(0, 6) });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    await db.run(sql.raw("CREATE TRIGGER reject_csv_import_journal BEFORE INSERT ON journal_entries WHEN NEW.source_type = 'inventory_movement' BEGIN SELECT RAISE(ABORT, 'forced CSV journal failure'); END"));
+    const result = await importProductsWithOpeningStock(db, context, [{
+      sku: "CSV-ATOMIC-" + suffix.slice(0, 8), name: "Atomic imported item", baseUnit: "each",
+      sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 1_000_000,
+      categoryName: "  Fresh Produce  ", sourceRow: 2
+    }]);
+    assert.equal(result.created, 0);
+    assert.equal(result.failed, 1);
+    assert.match(result.results[0].message, /forced CSV journal failure/);
+    assert.equal((await db.select().from(products)).length, 0);
+    assert.equal((await db.select().from(inventoryMovements)).length, 0);
+    assert.equal((await db.select().from(inventoryBalances)).length, 0);
+    const categories = await db.select().from(productCategories);
+    assert.equal(categories.filter(category => category.name === "Fresh Produce").length, 1);
+  } finally {
+    await close();
+  }
+});
+
 test("CSV bulk import creates opening stock and posts Inventory Asset against Opening Balance Equity", async () => {
   const { db, close } = await createTestDatabase();
   const suffix = randomUUID();

@@ -56,6 +56,7 @@ export function ProductsCsvImport({businessId,storeId,categories,onClose,onImpor
    setProgress(Math.min(i+batch.length,valid.length));
   }
   setSummary({created,skipped,failed:failed+invalid,errors:[...preview.filter(r=>r.errors.length).slice(0,12).map(r=>"CSV row "+r.line+": "+r.errors.join(", ")),...errors]});
+  setBusy(false);
   await onImported();
  }catch(err){setError(err instanceof Error?err.message:"Import request failed.");}finally{setBusy(false);}}
  return <div className="csv-import-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)onClose();}}>

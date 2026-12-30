@@ -181,7 +181,7 @@ function readBearerToken(value?: string): string | null {
   return /^Bearer\s+(.+)$/i.exec(value.trim())?.[1] ?? null;
 }
 
-function sendDomainError(error: unknown, requestId: string, appEnv?: string): Response {
+function sendDomainError(error: unknown, requestId: string): Response {
   if (error instanceof BusinessAccessDeniedError) {
     return Response.json({ error: error.message }, { status: 403 });
   }
@@ -221,10 +221,7 @@ function sendDomainError(error: unknown, requestId: string, appEnv?: string): Re
   }
   console.error("Worker request failed", {
     requestId,
-    errorName: error instanceof Error ? error.name : "UnknownError",
-    ...(appEnv === "development" && error instanceof Error
-      ? { errorMessage: error.message, errorStack: error.stack }
-      : {})
+    errorName: error instanceof Error ? error.name : "UnknownError"
   });
   return Response.json(
     { error: "The requested operation is temporarily unavailable." },
@@ -409,6 +406,7 @@ app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/inventory/balances", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
@@ -537,7 +535,7 @@ app.get("/inventory/movements", async (c) => {
     const context = c.get("businessContext");
     return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
   } catch (error) {
-    return sendDomainError(error, c.get("requestId") as string, c.env.APP_ENV);
+    return sendDomainError(error, c.get("requestId") as string);
   }
 });
 
@@ -571,7 +569,7 @@ app.get("/reports/daily-summary", async (c) => {
 
 // Phase 2 Batch A: transactional writes reuse the existing domain services.
 app.use("/sales", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
-app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+
 app.use("/purchasing/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/accounting/*", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
@@ -1216,6 +1214,6 @@ app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
   : c.json({ error: "This endpoint is not enabled in the current Worker migration batch." }, 501));
 
-app.onError((error, c) => sendDomainError(error, c.get("requestId") as string, c.env.APP_ENV));
+app.onError((error, c) => sendDomainError(error, c.get("requestId") as string));
 
 export default app;

@@ -88,8 +88,11 @@ export async function importProducts(db: any, context: RetailBusinessContext, it
   return { total: items.length, imported: results.filter(row => row.status === "created").length, failed: results.filter(row => row.status === "error").length, results };
 }
 
-const CSV_UNIT_ALIASES = new Set(["pcs","pc","piece","pieces","nos","no","unit","units","pkt","pack"]);
-function normalizeCsvUnit(value: string) { const unit = value.trim().toLowerCase(); return CSV_UNIT_ALIASES.has(unit) ? "each" : unit; }
+const CSV_UNIT_ALIASES = new Set(["pcs", "pc", "piece", "pieces", "nos", "no", "unit", "units", "pkt", "pack"]);
+export function normalizeCsvImportUnit(value: string) {
+  const unit = value.trim().toLowerCase();
+  return CSV_UNIT_ALIASES.has(unit) ? "each" : unit;
+}
 export type ProductImportRow = ProductInput & { openingStockMicros?: number; sourceRow?: number; categoryName?: string | null; _conversionError?: string };
 export async function importProductsWithOpeningStock(db: any, context: RetailBusinessContext, items: ProductImportRow[]) {
   assertPermission(context, "products.write");
@@ -101,14 +104,32 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
     try {
       if (item._conversionError) throw new CatalogueValidationError(item._conversionError);
       const stockMicros = item.openingStockMicros ?? 0;
+      const normalizedUnit = normalizeCsvImportUnit(item.baseUnit);
+      if (!BASE_UNITS.has(normalizedUnit)) throw new CatalogueValidationError("Unsupported unit: " + item.baseUnit);
       if (!Number.isSafeInteger(stockMicros) || stockMicros < 0) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with up to 6 decimal places.");
       if (stockMicros > 0 && (!context.storeId || (item.costPriceMinor ?? 0) <= 0)) {
         throw new CatalogueValidationError("Opening stock requires a selected store and a positive cost price.");
       }
-      // Each row is isolated: product, stock balance, movement and immutable journal
-      // either all commit or none do. Nested Drizzle transactions use SQLite savepoints.
       const product = await db.transaction(async (tx: any) => {
-        const created = await createProduct(tx, context, item);
+        let categoryId = item.categoryId ?? null;
+        const categoryName = item.categoryName?.trim();
+        if (categoryName) {
+          if (categoryName.length > 100) throw new CatalogueValidationError("Category name must be 100 characters or fewer.");
+          const [existingCategory] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
+            eq(productCategories.businessId, context.businessId),
+            sql`lower(trim(${productCategories.name})) = ${categoryName.toLowerCase()}`
+          )).limit(1);
+          if (existingCategory) categoryId = existingCategory.id;
+          else {
+            const createdCategoryId = randomUUID();
+            await tx.insert(productCategories).values({ id: createdCategoryId, businessId: context.businessId, name: categoryName, parentCategoryId: null });
+            await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+              action: "product_category.created", entityType: "product_category", entityId: createdCategoryId,
+              metadata: { name: categoryName, source: "csv_import" } });
+            categoryId = createdCategoryId;
+          }
+        }
+        const created = await createProduct(tx, context, { ...item, baseUnit: normalizedUnit, categoryId });
         if (stockMicros > 0) {
           await recordInventoryMovement(tx, context, {
             productId: created.id, movementType: "opening", quantityDeltaMicros: stockMicros,

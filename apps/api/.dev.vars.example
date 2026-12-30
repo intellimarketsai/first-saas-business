@@ -13,4 +13,3 @@ RAZORPAY_PLAN_SCALE=plan_replace_scale
 RAZORPAY_WEBHOOK_SECRET=replace-with-webhook-secret
 # For local signature-only testing; never enable in production.
 RAZORPAY_WEBHOOK_TEST_MODE=true
-RAZORPAY_WEBHOOK_TEST_SECRET=local-only-test-secret

@@ -181,7 +181,7 @@ function readBearerToken(value?: string): string | null {
   return /^Bearer\s+(.+)$/i.exec(value.trim())?.[1] ?? null;
 }
 
-function sendDomainError(error: unknown, requestId: string): Response {
+function sendDomainError(error: unknown, requestId: string, appEnv?: string): Response {
   if (error instanceof BusinessAccessDeniedError) {
     return Response.json({ error: error.message }, { status: 403 });
   }
@@ -221,7 +221,10 @@ function sendDomainError(error: unknown, requestId: string): Response {
   }
   console.error("Worker request failed", {
     requestId,
-    errorName: error instanceof Error ? error.name : "UnknownError"
+    errorName: error instanceof Error ? error.name : "UnknownError",
+    ...(appEnv === "development" && error instanceof Error
+      ? { errorMessage: error.message, errorStack: error.stack }
+      : {})
   });
   return Response.json(
     { error: "The requested operation is temporarily unavailable." },
@@ -534,7 +537,7 @@ app.get("/inventory/movements", async (c) => {
     const context = c.get("businessContext");
     return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
   } catch (error) {
-    return sendDomainError(error, c.get("requestId") as string);
+    return sendDomainError(error, c.get("requestId") as string, c.env.APP_ENV);
   }
 });
 
@@ -1213,6 +1216,6 @@ app.all("*", (c) => c.req.method === "GET"
   ? c.json({ error: "Not found." }, 404)
   : c.json({ error: "This endpoint is not enabled in the current Worker migration batch." }, 501));
 
-app.onError((error, c) => sendDomainError(error, c.get("requestId") as string));
+app.onError((error, c) => sendDomainError(error, c.get("requestId") as string, c.env.APP_ENV));
 
 export default app;

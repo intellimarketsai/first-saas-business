@@ -4,11 +4,11 @@ import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import { createTestDatabase } from "./helpers/database.mjs";
 import { createBusinessWorkspace, resolveBusinessContext, syncSupabaseIdentity } from "../dist/modules/business/business.service.js";
-import { createProduct, recordInventoryMovement } from "../dist/modules/inventory/inventory.service.js";
+import { createProduct, recordInventoryMovement, importProductsWithOpeningStock } from "../dist/modules/inventory/inventory.service.js";
 import { startInventoryCount, recordInventoryCountItem, completeInventoryCount } from "../dist/modules/inventory/inventory-count.service.js";
 import { createSupplier, receiveGoods } from "../dist/modules/purchasing/purchasing.service.js";
 import { createSupplierInvoice } from "../dist/modules/purchasing/supplier-payables.service.js";
-import { reverseJournalEntry } from "../dist/modules/finance/accounting.service.js";
+import { reverseJournalEntry, getTrialBalance } from "../dist/modules/finance/accounting.service.js";
 import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts } from "../dist/db/schema.js";
 
 test("opening, shrinkage, count variance, receipt and invoice matching post balanced journals", async () => {
@@ -132,6 +132,50 @@ test("opening-stock adjustment notes post to Opening Balance Equity while ordina
       const entryLines = afterLines.filter(line => line.journalEntryId === entry.id);
       assert.equal(entryLines.reduce((sum, line) => sum + BigInt(line.debitMinor), 0n), entryLines.reduce((sum, line) => sum + BigInt(line.creditMinor), 0n));
     }
+  } finally {
+    await close();
+  }
+});
+
+
+test("CSV bulk import creates opening stock and posts Inventory Asset against Opening Balance Equity", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: "csv-import-" + suffix + "@example.test", displayName: "CSV Import Tester", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "CSV Import Mart", storeName: "Main Store", storeCode: "CI-" + suffix.slice(0, 6) });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const result = await importProductsWithOpeningStock(db, context, [
+      { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", baseUnit: "kg", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, sourceRow: 2 },
+      { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, sourceRow: 3 }
+    ]);
+    assert.equal(result.created, 1);
+    assert.equal(result.skipped, 1);
+    assert.equal(result.failed, 0);
+    const entries = await db.select().from(journalEntries);
+    const lines = await db.select().from(journalLines);
+    const accounts = await db.select().from(ledgerAccounts);
+    const codeById = new Map(accounts.map(account => [account.id, account.code]));
+    const entry = entries.find(row => row.sourceType === "inventory_movement");
+    assert.ok(entry);
+    const posted = lines.filter(line => line.journalEntryId === entry.id).map(line => ({
+      code: codeById.get(line.accountId), debit: line.debitMinor, credit: line.creditMinor
+    })).sort((a,b) => a.code.localeCompare(b.code));
+    assert.deepEqual(posted, [
+      { code: "1200", debit: 121250, credit: 0 },
+      { code: "3005", debit: 0, credit: 121250 }
+    ]);
+    const movements = await db.select().from(inventoryMovements);
+    assert.equal(movements.length, 1);
+    const balances = await db.select().from(inventoryBalances);
+    assert.equal(balances[0].quantityMicros, 25_000_000);
+    for (const journal of entries) {
+      const journalLinesForEntry = lines.filter(line => line.journalEntryId === journal.id);
+      assert.equal(journalLinesForEntry.reduce((n,line)=>n+BigInt(line.debitMinor),0n),journalLinesForEntry.reduce((n,line)=>n+BigInt(line.creditMinor),0n));
+    }
+    const trialBalance = await getTrialBalance(db, context, new Date().toISOString().slice(0, 10));
+    assert.equal(trialBalance.totalDebitsMinor, trialBalance.totalCreditsMinor);
   } finally {
     await close();
   }

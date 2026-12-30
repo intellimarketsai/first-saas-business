@@ -19,7 +19,7 @@ import {
 } from "./modules/business/business.service.js";
 import { createSupabaseAdmin, createSupabaseAuth, readBearerToken, type VerifiedIdentity } from "./modules/auth/supabase-auth.js";
 import {
-  CatalogueValidationError, createProductCategory, updateProductCategory, findProductByBarcode, importProducts,
+  CatalogueValidationError, createProductCategory, updateProductCategory, findProductByBarcode, importProducts, importProductsWithOpeningStock,
   getInventoryBalances, InsufficientStockError, InventoryConflictError,
   listInventoryMovements, listProductCategories, listProducts, createProduct, type ProductInput,
   recordInventoryMovement, updateProduct
@@ -650,6 +650,55 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       return sendDomainError(reply, error);
     }
   });
+  app.post<{ Body: { items: Array<Record<string, unknown>> } }>("/products/import-batch", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["items"], properties: {
+      items: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", additionalProperties: false,
+        required: ["name", "sku", "unit", "selling_price_inr"],
+        properties: { name: { type: "string", minLength: 1, maxLength: 180 }, sku: { type: "string", minLength: 1, maxLength: 80 },
+          unit: { type: "string", minLength: 1, maxLength: 20 }, barcode: { type: ["string", "null"], maxLength: 64 },
+          categoryId: { type: ["string", "null"] }, cost_price_inr: { type: ["string", "number"] },
+          selling_price_inr: { type: ["string", "number"] }, opening_stock: { type: ["string", "number"] },
+          sourceRow: { type: "integer", minimum: 1 } } } }
+    } } }
+  }, async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request, true);
+      const toMinor = (value: unknown) => {
+        const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+        if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
+        const minor = Math.round(Number(raw) * 100);
+        if (!Number.isSafeInteger(minor)) throw new CatalogueValidationError("Price exceeds the supported integer-paise range.");
+        return minor;
+      };
+      const toMicros = (value: unknown) => {
+        const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "0";
+        if (!/^\\d+(?:\\.\\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must have at most 6 decimal places.");
+        const micros = Math.round(Number(raw) * 1000000);
+        if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
+        return micros;
+      };
+      const items = request.body.items.map((raw, index) => {
+        const item = raw as Record<string, unknown>;
+        const sourceRow = Number.isSafeInteger(item.sourceRow) ? Number(item.sourceRow) : index + 1;
+        try {
+          const barcode = typeof item.barcode === "string" && item.barcode.trim() ? item.barcode.trim() : null;
+          return { name: String(item.name ?? ""), sku: String(item.sku ?? ""), baseUnit: String(item.unit ?? ""),
+            costPriceMinor: toMinor(item.cost_price_inr ?? "0"), sellingPriceMinor: toMinor(item.selling_price_inr),
+            openingStockMicros: toMicros(item.opening_stock ?? "0"),
+            categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
+            barcodes: barcode ? [barcode] : [], sourceRow };
+        } catch (error) {
+          return { name: "", sku: "", baseUnit: "each", sellingPriceMinor: 0, costPriceMinor: 0,
+            openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
+        }
+      });
+      await assertPlanCapacity(database.db, context.businessId, "products", items.length);
+      return await importProductsWithOpeningStock(database.db, context, items);
+    } catch (error) { return sendDomainError(reply, error); }
+  });
+
   app.get<{ Params: { barcode: string } }>("/products/by-barcode/:barcode", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;

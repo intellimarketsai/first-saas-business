@@ -51,7 +51,7 @@ import {
   type StoreInput
 } from "./modules/business/business.service.js";
 import {
-  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
+  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts, importProductsWithOpeningStock,
   findProductByBarcode
 } from "./modules/inventory/inventory.service.js";
 import { setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";
@@ -747,6 +747,52 @@ app.post("/products/import", async (c) => {
     return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
+app.post("/products/import-batch", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) {
+      return c.json({ error: "Import must contain between 1 and 100 products per batch." }, 400);
+    }
+    const toMinor = (value: unknown) => {
+      const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+      if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
+      const minor = Math.round(Number(raw) * 100);
+      if (!Number.isSafeInteger(minor)) throw new CatalogueValidationError("Price exceeds the supported integer-paise range.");
+      return minor;
+    };
+    const toMicros = (value: unknown) => {
+      const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "0";
+      if (!/^\d+(?:\.\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with at most 6 decimal places.");
+      const micros = Math.round(Number(raw) * 1000000);
+      if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
+      return micros;
+    };
+    const context = await workerContext(c, true, true);
+    const items = body.items.map((raw: any, index: number) => {
+      const sourceRow = isObjectBody(raw) && Number.isSafeInteger(raw.sourceRow) ? raw.sourceRow : index + 1;
+      try {
+        if (!isObjectBody(raw) || typeof raw.name !== "string" || typeof raw.sku !== "string" || typeof raw.unit !== "string") {
+          throw new CatalogueValidationError("Each row requires a product name, SKU and unit.");
+        }
+        const barcode = typeof raw.barcode === "string" && raw.barcode.trim() ? raw.barcode.trim() : null;
+        return {
+          name: raw.name, sku: raw.sku, baseUnit: raw.unit,
+          costPriceMinor: toMinor(raw.cost_price_inr ?? "0"),
+          sellingPriceMinor: toMinor(raw.selling_price_inr),
+          openingStockMicros: toMicros(raw.opening_stock ?? "0"),
+          categoryId: typeof raw.categoryId === "string" && raw.categoryId ? raw.categoryId : null,
+          barcodes: barcode ? [barcode] : [], sourceRow
+        };
+      } catch (error) {
+        return { name: "", sku: "", baseUnit: "each", sellingPriceMinor: 0, costPriceMinor: 0,
+          openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
+      }
+    });
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length);
+    return c.json(await importProductsWithOpeningStock(getDatabase(c.env).db, context, items), 200);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
 app.post("/product-categories", async (c) => {
   try {
     const body = await readJsonBody(c);

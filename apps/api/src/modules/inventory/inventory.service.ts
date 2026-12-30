@@ -233,8 +233,7 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
         { code: "3005", name: "Opening Balance Equity", type: "equity", normal: "credit" }
       ].filter(account => !accountMap.has(account.code));
       if (missingAccounts.length) {
-        const values = missingAccounts.map(() => "(?, ?, ?, ?, ?, 1, 1)").join(", ");
-        const args = missingAccounts.flatMap(account => [randomUUID(), context.businessId, account.code, account.name, account.type, account.normal]);
+        const values = missingAccounts.map(() => "(?, ?, ?, ?, ?, ?, 1, 1)").join(", ");
         // Keep the account rows in a single INSERT; account IDs are looked up by code below.
         statements.push({
           sql: "INSERT INTO ledger_accounts (id, business_id, code, name, account_type, normal_balance, is_system, is_active) VALUES " + values + " ON CONFLICT(business_id, code) DO NOTHING",

@@ -15,10 +15,13 @@
     }
   ],
   "vars": {
+    "APP_ENV": "development",
     "RATE_LIMIT_MODE": "mock",
     "RATE_LIMIT_REQUESTS": "120",
     "RATE_LIMIT_WINDOW_SECONDS": "60",
-    "WEB_ORIGINS": "http://localhost:3000",
-    "APP_ENV": "development"
+    "WEB_ORIGINS": "https://first-saas-business.vercel.app",
+    "TURSO_DATABASE_URL": "libsql://first-saas-busienss-tradiantq.aws-ap-south-1.turso.io",
+    "SUPABASE_URL": "https://fwjtlxwbrmnnlujmejwu.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_Jym_reN1EkXPUtlAUtU5Jg_dckSBHIO"
   }
 }

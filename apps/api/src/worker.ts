@@ -768,20 +768,25 @@ app.post("/products/import-batch", async (c) => {
       return micros;
     };
     const context = await workerContext(c, true, true);
-    const items = body.items.map((item: any) => {
-      if (!isObjectBody(item) || typeof item.name !== "string" || typeof item.sku !== "string" || typeof item.unit !== "string") {
-        throw new CatalogueValidationError("Each row requires a product name, SKU and unit.");
+    const items = body.items.map((raw: any, index: number) => {
+      const sourceRow = isObjectBody(raw) && Number.isSafeInteger(raw.sourceRow) ? raw.sourceRow : index + 1;
+      try {
+        if (!isObjectBody(raw) || typeof raw.name !== "string" || typeof raw.sku !== "string" || typeof raw.unit !== "string") {
+          throw new CatalogueValidationError("Each row requires a product name, SKU and unit.");
+        }
+        const barcode = typeof raw.barcode === "string" && raw.barcode.trim() ? raw.barcode.trim() : null;
+        return {
+          name: raw.name, sku: raw.sku, baseUnit: raw.unit,
+          costPriceMinor: toMinor(raw.cost_price_inr ?? "0"),
+          sellingPriceMinor: toMinor(raw.selling_price_inr),
+          openingStockMicros: toMicros(raw.opening_stock ?? "0"),
+          categoryId: typeof raw.categoryId === "string" && raw.categoryId ? raw.categoryId : null,
+          barcodes: barcode ? [barcode] : [], sourceRow
+        };
+      } catch (error) {
+        return { name: "", sku: "", baseUnit: "each", sellingPriceMinor: 0, costPriceMinor: 0,
+          openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
       }
-      const barcode = typeof item.barcode === "string" && item.barcode.trim() ? item.barcode.trim() : null;
-      return {
-        name: item.name, sku: item.sku, baseUnit: item.unit,
-        costPriceMinor: toMinor(item.cost_price_inr ?? "0"),
-        sellingPriceMinor: toMinor(item.selling_price_inr),
-        openingStockMicros: toMicros(item.opening_stock ?? "0"),
-        categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
-        barcodes: barcode ? [barcode] : [],
-        sourceRow: Number.isSafeInteger(item.sourceRow) ? item.sourceRow : undefined
-      };
     });
     await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length);
     return c.json(await importProductsWithOpeningStock(getDatabase(c.env).db, context, items), 200);

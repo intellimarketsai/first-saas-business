@@ -39,11 +39,11 @@ test("Hono Worker covers every Fastify runtime route (97/97)", () => {
   const missing = [...fastifySet].filter((route) => !workerSet.has(route)).sort();
   const extra = [...workerSet].filter((route) => !fastifySet.has(route)).sort();
 
-  assert.equal(fastifyRoutes.length, 96, `Fastify runtime route count changed: ${fastifyRoutes.length}`);
-  assert.equal(fastifySet.size, 96, "Fastify route inventory contains duplicate method/path pairs");
+  assert.equal(fastifyRoutes.length, 97, `Fastify runtime route count changed: ${fastifyRoutes.length}`);
+  assert.equal(fastifySet.size, 97, "Fastify route inventory contains duplicate method/path pairs");
   assert.deepEqual(missing, [], `Worker is missing routes:\n${missing.join("\n")}`);
   assert.deepEqual(extra, [], `Worker has routes absent from Fastify:\n${extra.join("\n")}`);
-  assert.equal(workerSet.size, 96, "Worker runtime route coverage must equal 96");
+  assert.equal(workerSet.size, 97, "Worker runtime route coverage must equal 97");
 });
 
 test("Worker customer and subscription-plan GET responses match Fastify contracts", () => {

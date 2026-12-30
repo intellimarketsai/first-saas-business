@@ -1,5 +1,8 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "Kinbu Pricing — Starter, Growth and Scale Plans", alternates: { canonical: "/pricing" } };
 
 export default function PricingPage() {
   return <PublicPage title="Kinbu pricing — clear INR subscriptions" intro="Choose the Kinbu Business OS plan that matches your retail operation. All prices are in Indian Rupees (INR); applicable taxes are shown at checkout." actions={[

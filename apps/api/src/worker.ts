@@ -747,6 +747,47 @@ app.post("/products/import", async (c) => {
     return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
+app.post("/products/import-batch", async (c) => {
+  try {
+    const body = await readJsonBody(c);
+    if (!isObjectBody(body) || !Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) {
+      return c.json({ error: "Import must contain between 1 and 100 products per batch." }, 400);
+    }
+    const toMinor = (value: unknown) => {
+      const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+      if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
+      const minor = Math.round(Number(raw) * 100);
+      if (!Number.isSafeInteger(minor)) throw new CatalogueValidationError("Price exceeds the supported integer-paise range.");
+      return minor;
+    };
+    const toMicros = (value: unknown) => {
+      const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "0";
+      if (!/^\\d+(?:\\.\\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with at most 6 decimal places.");
+      const micros = Math.round(Number(raw) * 1000000);
+      if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
+      return micros;
+    };
+    const context = await workerContext(c, true, true);
+    const items = body.items.map((item: any) => {
+      if (!isObjectBody(item) || typeof item.name !== "string" || typeof item.sku !== "string" || typeof item.unit !== "string") {
+        throw new CatalogueValidationError("Each row requires a product name, SKU and unit.");
+      }
+      const barcode = typeof item.barcode === "string" && item.barcode.trim() ? item.barcode.trim() : null;
+      return {
+        name: item.name, sku: item.sku, baseUnit: item.unit,
+        costPriceMinor: toMinor(item.cost_price_inr ?? "0"),
+        sellingPriceMinor: toMinor(item.selling_price_inr),
+        openingStockMicros: toMicros(item.opening_stock ?? "0"),
+        categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
+        barcodes: barcode ? [barcode] : [],
+        sourceRow: Number.isSafeInteger(item.sourceRow) ? item.sourceRow : undefined
+      };
+    });
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length);
+    return c.json(await importProductsWithOpeningStock(getDatabase(c.env).db, context, items), 200);
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
+
 app.post("/product-categories", async (c) => {
   try {
     const body = await readJsonBody(c);

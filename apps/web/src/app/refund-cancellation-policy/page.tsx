@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "Refund & Cancellation Policy — Kinbu by TradiantQ", alternates: { canonical: "/refund-cancellation-policy" } };
 
 export default function RefundCancellationPage() {
   return <PublicPage title="Refund & Cancellation Policy" intro="This policy applies strictly to Kinbu software subscriptions provided by TradiantQ. It does not apply to retail shopper purchases or refunds for goods sold by stores using Kinbu." updated="30 December 2026" sections={[

@@ -188,7 +188,7 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       if (valueMinor > 0) {
         const isOpeningBalanceAdjustment = input.movementType === "adjustment" &&
           input.quantityDeltaMicros > 0 &&
-          /\\b(?:opening\\s+(?:stock|balance|inventory)|initial\\s+stock)\\b/i.test(input.note?.trim() ?? "");
+          /\b(?:opening\s+(?:stock|balance|inventory)|initial\s+stock)\b/i.test(input.note?.trim() ?? "");
         const lines = input.movementType === "opening" || isOpeningBalanceAdjustment
           ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "3005", creditMinor: valueMinor }]
           : input.movementType === "damage"

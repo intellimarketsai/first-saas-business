@@ -22,6 +22,6 @@
     "WEB_ORIGINS": "https://first-saas-business.vercel.app",
     "TURSO_DATABASE_URL": "libsql://first-saas-busienss-tradiantq.aws-ap-south-1.turso.io",
     "SUPABASE_URL": "https://fwjtlxwbrmnnlujmejwu.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_Jym_reN1EkXPUtlAUtU5Jg_dckSBHIO"
+    "SUPABASE_ANON_KEY": "sb_publishable_Jym_reN1EkXPUtIAUtU5Jg_dckSBHlO"
   }
 }

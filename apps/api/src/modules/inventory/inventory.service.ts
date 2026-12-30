@@ -24,6 +24,19 @@ export class InsufficientStockError extends Error {
   constructor() { super("The movement would make available stock negative."); this.name = "InsufficientStockError"; }
 }
 
+function getImportErrorMessage(error: unknown): string {
+  const messages: string[] = [];
+  let current: unknown = error;
+  while (current && typeof current === "object") {
+    const candidate = current as { message?: unknown; cause?: unknown };
+    if (typeof candidate.message === "string" && !messages.includes(candidate.message)) {
+      messages.push(candidate.message);
+    }
+    current = candidate.cause;
+  }
+  return messages.join(": ") || "Import row failed.";
+}
+
 const BASE_UNITS = new Set(["each", "g", "kg", "ml", "l", "pack", "box", "metre"]);
 const MOVEMENT_TYPES = new Set([
   "opening", "purchase_receipt", "sale", "customer_return", "supplier_return",
@@ -163,8 +176,8 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
       const categoryId = item.categoryId ?? (key ? categoryIds.get(key) ?? null : null);
       if (key && !categoryId) throw new CatalogueValidationError("Unable to resolve product category.");
 
-      const product = await withStoreWriteLock(context.storeId ?? context.businessId, () =>
-        db.transaction(async (tx: any) => {
+      const product = await withStoreWriteLock<{ id: string }>(context.storeId ?? context.businessId, () =>
+        db.transaction(async (tx: any): Promise<{ id: string }> => {
           const validated = validateProductInput({ ...item, baseUnit: normalizedUnit, categoryId });
           await assertCatalogueReferences(tx, context.businessId, categoryId, validated.sku, validated.barcodes);
           const productId = randomUUID();
@@ -221,12 +234,12 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
               lines: [{ accountCode: "1200", debitMinor: Number(value) }, { accountCode: "3005", creditMinor: Number(value) }]
             });
           }
-          return created;
+          return { id: productId };
         }, { behavior: "immediate" })
       );
       results.push({ row, status: "created", productId: product.id });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Import row failed.";
+      const message = getImportErrorMessage(error);
       const duplicate = error instanceof InventoryConflictError || /already assigned|SKU is already/i.test(message);
       results.push({ row, status: duplicate ? "skipped_duplicate" : "error", message });
     }

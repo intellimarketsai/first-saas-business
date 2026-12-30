@@ -8,7 +8,7 @@ import { createProduct, recordInventoryMovement, importProductsWithOpeningStock 
 import { startInventoryCount, recordInventoryCountItem, completeInventoryCount } from "../dist/modules/inventory/inventory-count.service.js";
 import { createSupplier, receiveGoods } from "../dist/modules/purchasing/purchasing.service.js";
 import { createSupplierInvoice } from "../dist/modules/purchasing/supplier-payables.service.js";
-import { reverseJournalEntry } from "../dist/modules/finance/accounting.service.js";
+import { reverseJournalEntry, getTrialBalance } from "../dist/modules/finance/accounting.service.js";
 import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts } from "../dist/db/schema.js";
 
 test("opening, shrinkage, count variance, receipt and invoice matching post balanced journals", async () => {
@@ -174,6 +174,8 @@ test("CSV bulk import creates opening stock and posts Inventory Asset against Op
       const journalLinesForEntry = lines.filter(line => line.journalEntryId === journal.id);
       assert.equal(journalLinesForEntry.reduce((n,line)=>n+BigInt(line.debitMinor),0n),journalLinesForEntry.reduce((n,line)=>n+BigInt(line.creditMinor),0n));
     }
+    const trialBalance = await getTrialBalance(db, context, new Date().toISOString().slice(0, 10));
+    assert.equal(trialBalance.totalDebitsMinor, trialBalance.totalCreditsMinor);
   } finally {
     await close();
   }

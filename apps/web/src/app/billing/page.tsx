@@ -5,8 +5,8 @@ import { apiRequest } from "@/lib/api";
 import { useBusinessContext } from "@/components/business-context";
 
 type Plan={id:string;code:string;name:string;description:string;billingMode:string;billingInterval:string;monthlyPriceMinor:number|null;annualPriceMinor:number|null;annualMonthsPaid:number|null;annualAccessMonths:number|null;currencyCode:string;trialDays:number;maxStores:number|null;maxUsers:number|null;maxProducts:number|null;featureFlags:string[]};
-type Overview={subscription:{status:string;trialEndsAt:string|null;currentPeriodEnd:string|null;cancelAtPeriodEnd:boolean;trialStartedAt:string|null;providerStatus:string|null;providerSubscriptionId:string|null};plan:Plan;usage:{stores:number;users:number;products:number};requests:Array<{id:string;status:string;message:string|null;createdAt:string;planName:string;planCode:string}>};
-const money=(minor:number|null,currency="INR")=>minor===null?"Contact sales":new Intl.NumberFormat("en-IN",{style:"currency",currency,maximumFractionDigits:0}).format(minor/100);
+type Overview={subscription:{status:string;trialEndsAt:string|null;currentPeriodEnd:string|null;cancelAtPeriodEnd:boolean;trialStartedAt:string|null;providerStatus:string|null;providerSubscriptionId:string|null};plan:Plan;usage:{stores:number;users:number;products:number};};
+const money=(minor:number|null,currency="INR")=>minor===null?"Price unavailable":new Intl.NumberFormat("en-IN",{style:"currency",currency,maximumFractionDigits:0}).format(minor/100);
 const planPrice=(plan:Plan)=>plan.billingInterval==="yearly"?`${money(plan.annualPriceMinor,plan.currencyCode)} / year`:`${money(plan.monthlyPriceMinor,plan.currencyCode)} / month`;
 const date=(value:string|null|undefined)=>value?new Date(value).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"—";
 export default function BillingPage(){
@@ -14,17 +14,17 @@ export default function BillingPage(){
  const [plans,setPlans]=useState<Plan[]>([]),[overview,setOverview]=useState<Overview|null>(null),[invoices,setInvoices]=useState<any[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState("");
  const load=useCallback(async()=>{if(!businessId)return;setLoading(true);setError("");try{const [p,o,i]=await Promise.all([apiRequest<{plans:Plan[]}>("/saas/plans",{businessId}),apiRequest<Overview>("/saas/subscription",{businessId}),apiRequest<{invoices:any[]}>("/saas/invoices",{businessId})]);setPlans(p.plans);setOverview(o);setInvoices(i.invoices);}catch(e){setError(e instanceof Error?e.message:"Unable to load billing details.");}finally{setLoading(false);}},[businessId]);
  useEffect(()=>{void load();},[load]);
- async function action(path:string,body?:unknown){setBusy(true);setError("");setMessage("");try{const result=await apiRequest<any>(path,{businessId,method:"POST",body});setMessage(result.status==="pending"?"Plan request submitted. The current plan remains active until the billing team confirms the change.":"Subscription updated.");await load();}catch(e){setError(e instanceof Error?e.message:"The billing action could not be completed.");}finally{setBusy(false);}}
+ async function action(path:string,body?:unknown){setBusy(true);setError("");setMessage("");try{const result=await apiRequest<any>(path,{businessId,method:"POST",body});setMessage("Subscription updated.");await load();}catch(e){setError(e instanceof Error?e.message:"The billing action could not be completed.");}finally{setBusy(false);}}
  async function startCheckout(planCode:string){
   setBusy(true);setError("");setMessage("");
   try{
    const result=await apiRequest<{checkoutUrl:string|null;subscriptionId:string;mode:string}>("/saas/checkout",{businessId,method:"POST",body:{planCode}});
-   if(!result.checkoutUrl)throw new Error("Razorpay did not return a checkout link. Contact billing support.");
+   if(!result.checkoutUrl)throw new Error("Razorpay did not return a checkout link. Please contact info.tradiantq@gmail.com.");
    window.location.assign(result.checkoutUrl);
   }catch(e){setError(e instanceof Error?e.message:"Unable to start secure subscription checkout.");setBusy(false);}
  }
  const usage=(used:number,limit:number|null)=>limit===null?"Unlimited":`${used.toLocaleString("en-IN")} / ${limit.toLocaleString("en-IN")}`;
- return <DashboardShell title="Subscription & billing" description="Manage your SaaS plan, trial, usage limits and billing requests.">
+ return <DashboardShell title="Subscription & billing" description="Manage your Kinbu plan, trial and subscription usage limits.">
   {loading?<section className="panel">Loading subscription…</section>:overview&&<>
    {error&&<div className="inline-error">{error}</div>}{message&&<div className="success-banner">{message}</div>}
    <section className="panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT SUBSCRIPTION</div><h2>{overview.plan.name}</h2></div><span className="status-pill">{overview.subscription.status.replace("_"," ")}</span></div>

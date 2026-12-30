@@ -177,7 +177,7 @@ test("CSV bulk import creates opening stock and posts Inventory Asset against Op
     const originalBatch = db.$client.batch.bind(db.$client);
     db.$client.batch = (...args) => { batchCalls += 1; return originalBatch(...args); };
     const result = await importProductsWithOpeningStock(db, context, [
-      { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", baseUnit: "PCS", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, categoryName: " Fresh Produce ", sourceRow: 2 },
+      { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", barcode: "8901234567890", baseUnit: "PCS", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, categoryName: " Fresh Produce ", sourceRow: 2 },
       { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 3 },
       { sku: "CSV-SECOND-" + suffix.slice(0, 5), name: "Imported Lentils", baseUnit: "pieces", sellingPriceMinor: 1200, costPriceMinor: 700, openingStockMicros: 0, categoryName: "FRESH PRODUCE", sourceRow: 4 },
       { sku: "CSV-THIRD-" + suffix.slice(0, 5), name: "Imported Flour", baseUnit: "kg", sellingPriceMinor: 1800, costPriceMinor: 1100, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 5 },

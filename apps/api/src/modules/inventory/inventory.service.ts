@@ -97,7 +97,54 @@ export type ProductImportRow = ProductInput & { openingStockMicros?: number; sou
 export async function importProductsWithOpeningStock(db: any, context: RetailBusinessContext, items: ProductImportRow[]) {
   assertPermission(context, "products.write");
   if (!Array.isArray(items) || items.length < 1 || items.length > 100) throw new CatalogueValidationError("Import must contain between 1 and 100 products per batch.");
+
   const results: Array<{ row: number; status: "created" | "skipped_duplicate" | "error"; productId?: string; message?: string }> = [];
+  const categoryIds = new Map<string, string>();
+  const categoryErrors = new Map<string, string>();
+  const categoryKey = (name: string) => name.trim().toLowerCase();
+
+  // Read real columns only; normalize names in JS rather than issuing lower(trim(...))
+  // expressions on the D1/libSQL compatibility path.
+  const existingCategories = await db.select({ id: productCategories.id, name: productCategories.name })
+    .from(productCategories).where(eq(productCategories.businessId, context.businessId));
+  for (const category of existingCategories) {
+    const key = categoryKey(category.name);
+    if (key && !categoryIds.has(key)) categoryIds.set(key, category.id);
+  }
+
+  // Resolve and create categories once per batch, outside each product transaction.
+  // This avoids nested transaction/savepoint calls in the row-level atomic section.
+  for (const item of items) {
+    const name = item.categoryName?.trim();
+    if (!name) continue;
+    if (name.length > 100) {
+      categoryErrors.set(categoryKey(name), "Category name must be 100 characters or fewer.");
+      continue;
+    }
+    const key = categoryKey(name);
+    if (categoryIds.has(key) || categoryErrors.has(key)) continue;
+    try {
+      const id = randomUUID();
+      const [created] = await db.insert(productCategories).values({
+        id, businessId: context.businessId, name, parentCategoryId: null
+      }).returning({ id: productCategories.id });
+      const categoryId = created?.id ?? id;
+      categoryIds.set(key, categoryId);
+      await db.insert(auditEvents).values({
+        id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+        action: "product_category.created", entityType: "product_category", entityId: categoryId,
+        metadata: { name, source: "csv_import" }
+      });
+    } catch (error) {
+      // A concurrent import may have created the same case-insensitive category.
+      const refreshed = await db.select({ id: productCategories.id, name: productCategories.name })
+        .from(productCategories).where(eq(productCategories.businessId, context.businessId));
+      const match = refreshed.find((category: { id: string; name: string }) => categoryKey(category.name) === key);
+      if (match) categoryIds.set(key, match.id);
+      else categoryErrors.set(key, error instanceof Error ? error.message : "Unable to resolve product category.");
+    }
+  }
+
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     const row = Number.isSafeInteger(item.sourceRow) && (item.sourceRow as number) > 0 ? item.sourceRow as number : index + 1;
@@ -110,35 +157,73 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
       if (stockMicros > 0 && (!context.storeId || (item.costPriceMinor ?? 0) <= 0)) {
         throw new CatalogueValidationError("Opening stock requires a selected store and a positive cost price.");
       }
-      const product = await db.transaction(async (tx: any) => {
-        let categoryId = item.categoryId ?? null;
-        const categoryName = item.categoryName?.trim();
-        if (categoryName) {
-          if (categoryName.length > 100) throw new CatalogueValidationError("Category name must be 100 characters or fewer.");
-          const [existingCategory] = await tx.select({ id: productCategories.id }).from(productCategories).where(and(
-            eq(productCategories.businessId, context.businessId),
-            sql`lower(trim(${productCategories.name})) = ${categoryName.toLowerCase()}`
-          )).limit(1);
-          if (existingCategory) categoryId = existingCategory.id;
-          else {
-            const createdCategoryId = randomUUID();
-            await tx.insert(productCategories).values({ id: createdCategoryId, businessId: context.businessId, name: categoryName, parentCategoryId: null });
-            await tx.insert(auditEvents).values({ id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-              action: "product_category.created", entityType: "product_category", entityId: createdCategoryId,
-              metadata: { name: categoryName, source: "csv_import" } });
-            categoryId = createdCategoryId;
-          }
-        }
-        const created = await createProduct(tx, context, { ...item, baseUnit: normalizedUnit, categoryId });
-        if (stockMicros > 0) {
-          await recordInventoryMovement(tx, context, {
-            productId: created.id, movementType: "opening", quantityDeltaMicros: stockMicros,
-            unitCostMinor: item.costPriceMinor, idempotencyKey: "csv-opening:" + randomUUID(),
-            note: "Opening stock CSV import", referenceType: "product_csv_import", referenceId: created.id
+      const categoryName = item.categoryName?.trim();
+      const key = categoryName ? categoryKey(categoryName) : "";
+      if (key && categoryErrors.has(key)) throw new CatalogueValidationError(categoryErrors.get(key)!);
+      const categoryId = item.categoryId ?? (key ? categoryIds.get(key) ?? null : null);
+      if (key && !categoryId) throw new CatalogueValidationError("Unable to resolve product category.");
+
+      const product = await withStoreWriteLock(context.storeId ?? context.businessId, () =>
+        db.transaction(async (tx: any) => {
+          const validated = validateProductInput({ ...item, baseUnit: normalizedUnit, categoryId });
+          await assertCatalogueReferences(tx, context.businessId, categoryId, validated.sku, validated.barcodes);
+          const productId = randomUUID();
+          const [created] = await tx.insert(products).values({
+            id: productId, businessId: context.businessId, categoryId,
+            sku: validated.sku, name: validated.name, description: item.description?.trim() || null,
+            baseUnit: validated.baseUnit, quantityScale: 1000000,
+            sellingPriceMinor: item.sellingPriceMinor, costPriceMinor: validated.costPriceMinor,
+            taxRateBps: validated.taxRateBps, brand: validated.brand, hsnCode: validated.hsnCode,
+            mrpMinor: validated.mrpMinor
+          }).returning();
+          if (validated.barcodes.length) await tx.insert(productBarcodes).values(validated.barcodes.map(barcode => ({
+            id: randomUUID(), businessId: context.businessId, productId, barcode
+          })));
+          await tx.insert(auditEvents).values({
+            id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
+            action: "product.created", entityType: "product", entityId: productId,
+            metadata: { sku: validated.sku, name: validated.name, baseUnit: validated.baseUnit,
+              sellingPriceMinor: item.sellingPriceMinor, taxRateBps: validated.taxRateBps,
+              barcodeCount: validated.barcodes.length, source: "csv_import" }
           });
-        }
-        return created;
-      }, { behavior: "immediate" });
+
+          if (stockMicros > 0) {
+            const storeId = context.storeId!;
+            const unitCostMinor = item.costPriceMinor ?? 0;
+            const now = new Date();
+            const [balance] = await tx.select().from(inventoryBalances).where(and(
+              eq(inventoryBalances.businessId, context.businessId),
+              eq(inventoryBalances.storeId, storeId), eq(inventoryBalances.productId, productId)
+            )).limit(1);
+            if (balance) {
+              await tx.update(inventoryBalances).set({
+                quantityMicros: sql`${inventoryBalances.quantityMicros} + ${stockMicros}`, updatedAt: now
+              }).where(and(eq(inventoryBalances.businessId, context.businessId),
+                eq(inventoryBalances.storeId, storeId), eq(inventoryBalances.productId, productId)));
+            } else {
+              await tx.insert(inventoryBalances).values({
+                businessId: context.businessId, storeId, productId, quantityMicros: stockMicros, updatedAt: now
+              });
+            }
+            const movementId = randomUUID();
+            await tx.insert(inventoryMovements).values({
+              id: movementId, businessId: context.businessId, storeId, productId,
+              movementType: "opening", quantityDeltaMicros: stockMicros, unitCostMinor,
+              referenceType: "product_csv_import", referenceId: productId,
+              idempotencyKey: "csv-opening:" + movementId, actorUserId: context.userId,
+              note: "Opening stock CSV import", occurredAt: now
+            });
+            const value = (BigInt(unitCostMinor) * BigInt(stockMicros) + 500_000n) / 1_000_000n;
+            if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
+            if (value > 0n) await postJournalEntryInTransaction(tx, context, {
+              idempotencyKey: "inventory-movement:" + movementId,
+              description: "Opening inventory valuation", sourceType: "inventory_movement", sourceId: movementId,
+              lines: [{ accountCode: "1200", debitMinor: Number(value) }, { accountCode: "3005", creditMinor: Number(value) }]
+            });
+          }
+          return created;
+        }, { behavior: "immediate" })
+      );
       results.push({ row, status: "created", productId: product.id });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Import row failed.";

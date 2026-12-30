@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "About Kinbu — Business OS by TradiantQ", alternates: { canonical: "/about" } };
 
 export default function AboutPage() {
   return <PublicPage title="About Kinbu by TradiantQ" intro="Kinbu is a connected retail Business OS built by TradiantQ for supermarkets, grocery stores and multi-store retailers." sections={[

@@ -21,6 +21,7 @@ type Report = {
 const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
 const localDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+const inrCsv = (minor: number) => (minor / 100).toFixed(2);
 
 export default function ReportsPage() {
   const { businessId, storeId, permissions } = useBusinessContext();
@@ -53,15 +54,15 @@ export default function ReportsPage() {
     const rows: Array<Array<string | number>> = [
       ["Report", "Business intelligence"], ["From", report.period.from], ["To", report.period.to],
       ["Scope", report.period.scope], ["Stores", report.period.stores.map((store) => store.name).join("; ")],
-      [], ["Metric", "Value (paise)"],
-      ["Sales total", report.sales.salesTotalMinor], ["Refunds", report.sales.refundsTotalMinor],
-      ["Net sales", report.sales.netSalesMinor], ["Net revenue excluding tax", report.sales.netRevenueExTaxMinor],
-      ["Estimated COGS", report.profitability.estimatedCogsMinor], ["Estimated gross profit", report.profitability.estimatedGrossProfitMinor],
-      ["Operating expenses", report.profitability.expensesTotalMinor], ["Estimated operating contribution", report.profitability.estimatedOperatingContributionMinor],
-      [], ["Daily trend"], ["Date", "Sales (paise)", "Refunds (paise)", "Net sales (paise)", "Transactions"],
-      ...report.trend.map((point) => [point.date, point.salesMinor, point.refundsMinor, point.netSalesMinor, point.transactions]),
-      [], ["Store performance"], ["Store", "Transactions", "Sales (paise)", "Refunds (paise)", "Net sales (paise)", "Expenses (paise)"],
-      ...report.stores.map((store) => [store.storeName, store.salesCount, store.salesMinor, store.refundsMinor, store.netSalesMinor, store.expensesMinor])
+      [], ["Metric", "Value (INR)"],
+      ["Sales total", inrCsv(report.sales.salesTotalMinor)], ["Refunds", inrCsv(report.sales.refundsTotalMinor)],
+      ["Net sales", inrCsv(report.sales.netSalesMinor)], ["Net revenue excluding tax", inrCsv(report.sales.netRevenueExTaxMinor)],
+      ["Estimated COGS", inrCsv(report.profitability.estimatedCogsMinor)], ["Estimated gross profit", inrCsv(report.profitability.estimatedGrossProfitMinor)],
+      ["Operating expenses", inrCsv(report.profitability.expensesTotalMinor)], ["Estimated operating contribution", inrCsv(report.profitability.estimatedOperatingContributionMinor)],
+      [], ["Daily trend"], ["Date", "Sales (INR)", "Refunds (INR)", "Net sales (INR)", "Transactions"],
+      ...report.trend.map((point) => [point.date, inrCsv(point.salesMinor), inrCsv(point.refundsMinor), inrCsv(point.netSalesMinor), point.transactions]),
+      [], ["Store performance"], ["Store", "Transactions", "Sales (INR)", "Refunds (INR)", "Net sales (INR)", "Expenses (INR)"],
+      ...report.stores.map((store) => [store.storeName, store.salesCount, inrCsv(store.salesMinor), inrCsv(store.refundsMinor), inrCsv(store.netSalesMinor), inrCsv(store.expensesMinor)])
     ];
     const csv = rows.map((row) => row.map((value) => csvCell(value ?? "")).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

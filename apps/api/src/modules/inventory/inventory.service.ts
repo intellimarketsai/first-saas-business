@@ -88,7 +88,7 @@ export async function importProducts(db: any, context: RetailBusinessContext, it
   return { total: items.length, imported: results.filter(row => row.status === "created").length, failed: results.filter(row => row.status === "error").length, results };
 }
 
-export type ProductImportRow = ProductInput & { openingStockMicros?: number; sourceRow?: number };
+export type ProductImportRow = ProductInput & { openingStockMicros?: number; sourceRow?: number; _conversionError?: string };
 export async function importProductsWithOpeningStock(db: any, context: RetailBusinessContext, items: ProductImportRow[]) {
   assertPermission(context, "products.write");
   if (!Array.isArray(items) || items.length < 1 || items.length > 100) throw new CatalogueValidationError("Import must contain between 1 and 100 products per batch.");

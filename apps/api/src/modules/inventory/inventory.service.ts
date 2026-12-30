@@ -88,6 +88,45 @@ export async function importProducts(db: any, context: RetailBusinessContext, it
   return { total: items.length, imported: results.filter(row => row.status === "created").length, failed: results.filter(row => row.status === "error").length, results };
 }
 
+export type ProductImportRow = ProductInput & { openingStockMicros?: number; sourceRow?: number };
+export async function importProductsWithOpeningStock(db: any, context: RetailBusinessContext, items: ProductImportRow[]) {
+  assertPermission(context, "products.write");
+  if (!Array.isArray(items) || items.length < 1 || items.length > 100) throw new CatalogueValidationError("Import must contain between 1 and 100 products per batch.");
+  const results: Array<{ row: number; status: "created" | "skipped_duplicate" | "error"; productId?: string; message?: string }> = [];
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    const row = Number.isSafeInteger(item.sourceRow) && (item.sourceRow as number) > 0 ? item.sourceRow as number : index + 1;
+    try {
+      const stockMicros = item.openingStockMicros ?? 0;
+      if (!Number.isSafeInteger(stockMicros) || stockMicros < 0) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with up to 6 decimal places.");
+      if (stockMicros > 0 && (!context.storeId || (item.costPriceMinor ?? 0) <= 0)) {
+        throw new CatalogueValidationError("Opening stock requires a selected store and a positive cost price.");
+      }
+      // Each row is isolated: product, stock balance, movement and immutable journal
+      // either all commit or none do. Nested Drizzle transactions use SQLite savepoints.
+      const product = await db.transaction(async (tx: any) => {
+        const created = await createProduct(tx, context, item);
+        if (stockMicros > 0) {
+          await recordInventoryMovement(tx, context, {
+            productId: created.id, movementType: "opening", quantityDeltaMicros: stockMicros,
+            unitCostMinor: item.costPriceMinor, idempotencyKey: "csv-opening:" + randomUUID(),
+            note: "Opening stock CSV import", referenceType: "product_csv_import", referenceId: created.id
+          });
+        }
+        return created;
+      }, { behavior: "immediate" });
+      results.push({ row, status: "created", productId: product.id });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Import row failed.";
+      const duplicate = error instanceof InventoryConflictError || /already assigned|SKU is already/i.test(message);
+      results.push({ row, status: duplicate ? "skipped_duplicate" : "error", message });
+    }
+  }
+  return { total: items.length, created: results.filter(r => r.status === "created").length,
+    skipped: results.filter(r => r.status === "skipped_duplicate").length,
+    failed: results.filter(r => r.status === "error").length, results };
+}
+
 export async function recordInventoryMovement(db: any, context: RetailBusinessContext, input: {
   productId: string; movementType: string; quantityDeltaMicros: number;
   unitCostMinor?: number; idempotencyKey: string; note?: string | null;

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "Contact Kinbu — TradiantQ Support", alternates: { canonical: "/contact" } };
 
 export default function ContactPage() {
   return <PublicPage title="Contact Kinbu support" intro="Contact TradiantQ for Kinbu product enquiries, account assistance, subscription billing and privacy requests." sections={[

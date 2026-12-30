@@ -3,7 +3,9 @@
   "name": "ai-bos-api-worker",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-25",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
   "preview_urls": false,
   "upload_source_maps": true,
@@ -11,17 +13,21 @@
     {
       "name": "API_LIMITER",
       "namespace_id": "1001",
-      "simple": { "limit": 120, "period": 60 }
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
     }
   ],
   "vars": {
-    "APP_ENV": "development",
-    "RATE_LIMIT_MODE": "mock",
+    "APP_ENV": "production",
+    "RATE_LIMIT_MODE": "cloudflare",
     "RATE_LIMIT_REQUESTS": "120",
     "RATE_LIMIT_WINDOW_SECONDS": "60",
-    "WEB_ORIGINS": "https://first-saas-business.vercel.app",
+    "WEB_ORIGINS": "https://kinbu.tradiantq.com",
     "TURSO_DATABASE_URL": "libsql://first-saas-busienss-tradiantq.aws-ap-south-1.turso.io",
     "SUPABASE_URL": "https://fwjtlxwbrmnnlujmejwu.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_Jym_reN1EkXPUtIAUtU5Jg_dckSBHlO"
+    "SUPABASE_ANON_KEY": "sb_publishable_Jym_reN1EkXPUtIAUtU5Jg_dckSBHlO",
+    "RAZORPAY_MODE": "live"
   }
 }

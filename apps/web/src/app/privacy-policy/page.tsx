@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "Privacy Policy — Kinbu by TradiantQ", alternates: { canonical: "/privacy-policy" } };
 
 export default function PrivacyPolicyPage() {
   return <PublicPage title="Privacy Policy" intro="This Privacy Policy explains how TradiantQ collects, uses, stores and protects information when a business uses Kinbu — Business OS." updated="30 December 2026" sections={[

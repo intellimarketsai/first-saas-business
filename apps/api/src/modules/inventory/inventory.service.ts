@@ -245,13 +245,14 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
     for (const entry of normalizedRows) {
       const { item, product, categoryName, stockMicros, valueMinor } = entry;
       const productId = randomUUID();
-      const category = categoryName ? categoryIds.get(categoryKey(categoryName)) ?? plannedCategories.get(categoryKey(categoryName)) : undefined;
-      const categoryExpression = categoryName
-        ? "(SELECT id FROM product_categories WHERE business_id = ? AND lower(name) = ? AND is_active = 1 LIMIT 1)"
-        : category?.id ? "?" : "NULL";
+      const existingCategory = categoryName ? categoryIds.get(categoryKey(categoryName)) : undefined;
+      const plannedCategory = categoryName ? plannedCategories.get(categoryKey(categoryName)) : undefined;
+      const categoryExpression = existingCategory || !plannedCategory
+        ? (existingCategory?.id ? "?" : "NULL")
+        : "(SELECT id FROM product_categories WHERE business_id = ? AND lower(name) = ? AND is_active = 1 LIMIT 1)";
       const productArgs: any[] = [productId, context.businessId];
-      if (categoryName) productArgs.push(context.businessId, categoryKey(categoryName));
-      else if (category?.id) productArgs.push(category.id);
+      if (existingCategory?.id) productArgs.push(existingCategory.id);
+      else if (plannedCategory) productArgs.push(context.businessId, categoryKey(categoryName!));
       productArgs.push(product.sku, product.name, item.description?.trim() || null, product.brand, product.hsnCode,
         product.mrpMinor, product.baseUnit, 1_000_000, item.sellingPriceMinor, product.costPriceMinor, product.taxRateBps);
       statements.push({

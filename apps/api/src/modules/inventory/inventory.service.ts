@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import {
   auditEvents, inventoryBalances, inventoryMovements, productBarcodes, productCategories, products
@@ -109,144 +109,237 @@ export function normalizeCsvImportUnit(value: string) {
 export type ProductImportRow = ProductInput & { openingStockMicros?: number; sourceRow?: number; categoryName?: string | null; _conversionError?: string };
 export async function importProductsWithOpeningStock(db: any, context: RetailBusinessContext, items: ProductImportRow[]) {
   assertPermission(context, "products.write");
-  if (!Array.isArray(items) || items.length < 1 || items.length > 100) throw new CatalogueValidationError("Import must contain between 1 and 100 products per batch.");
+  if (!Array.isArray(items) || items.length < 1 || items.length > 100) {
+    throw new CatalogueValidationError("Import must contain between 1 and 100 products per batch.");
+  }
 
-  const results: Array<{ row: number; status: "created" | "skipped_duplicate" | "error"; productId?: string; message?: string }> = [];
-  const categoryIds = new Map<string, string>();
-  const categoryErrors = new Map<string, string>();
+  const client = db.$client;
+  if (!client || typeof client.execute !== "function" || typeof client.batch !== "function") {
+    throw new CatalogueValidationError("The database driver does not support atomic libSQL batch writes.");
+  }
   const categoryKey = (name: string) => name.trim().toLowerCase();
+  const rowResults: Array<{ row: number; status: "created" | "skipped_duplicate" | "error"; productId?: string; message?: string } | null> = items.map(() => null);
+  const normalizedRows: Array<{ index: number; row: number; item: ProductImportRow; product: ReturnType<typeof validateProductInput>; categoryName: string | null; stockMicros: number; valueMinor: number }> = [];
+  const skuSet = new Set<string>();
+  const barcodeSet = new Set<string>();
 
-  // Read real columns only; normalize names in JS rather than issuing lower(trim(...))
-  // expressions on the D1/libSQL compatibility path.
-  const existingCategories = await db.select({ id: productCategories.id, name: productCategories.name })
-    .from(productCategories).where(eq(productCategories.businessId, context.businessId));
-  for (const category of existingCategories) {
-    const key = categoryKey(category.name);
-    if (key && !categoryIds.has(key)) categoryIds.set(key, category.id);
+  // Three bounded reference reads for the whole request: categories, the two
+  // opening-stock ledger accounts, and all existing tenant SKUs/barcodes.
+  const needsOpeningJournal = items.some(item => (item.openingStockMicros ?? 0) > 0);
+  const [categoryResult, accountResult, catalogueResult] = await Promise.all([
+    client.execute({ sql: "SELECT id, name, is_active FROM product_categories WHERE business_id = ?", args: [context.businessId] }),
+    needsOpeningJournal
+      ? client.execute({ sql: "SELECT id, code, is_active FROM ledger_accounts WHERE business_id = ? AND code IN ('1200', '3005')", args: [context.businessId] })
+      : Promise.resolve({ rows: [] }),
+    client.execute({
+      sql: "SELECT lower(p.sku) AS sku, pb.barcode AS barcode FROM products p LEFT JOIN product_barcodes pb ON pb.business_id = p.business_id AND pb.product_id = p.id WHERE p.business_id = ?",
+      args: [context.businessId]
+    })
+  ]);
+
+  const categoryIds = new Map<string, { id: string; active: boolean }>();
+  for (const raw of categoryResult.rows as any[]) {
+    const key = categoryKey(String(raw.name ?? ""));
+    if (key) categoryIds.set(key, { id: String(raw.id), active: Number(raw.is_active) === 1 });
+  }
+  const accountMap = new Map<string, { id: string; active: boolean }>();
+  for (const raw of accountResult.rows as any[]) accountMap.set(String(raw.code), { id: String(raw.id), active: Number(raw.is_active) === 1 });
+  const existingSkus = new Set<string>();
+  const existingBarcodes = new Set<string>();
+  for (const raw of catalogueResult.rows as any[]) {
+    if (raw.sku !== null && raw.sku !== undefined) existingSkus.add(String(raw.sku).toLowerCase());
+    if (raw.barcode !== null && raw.barcode !== undefined) existingBarcodes.add(String(raw.barcode));
   }
 
-  // Resolve and create categories once per batch, outside each product transaction.
-  // This avoids nested transaction/savepoint calls in the row-level atomic section.
-  for (const item of items) {
-    const name = item.categoryName?.trim();
-    if (!name) continue;
-    if (name.length > 100) {
-      categoryErrors.set(categoryKey(name), "Category name must be 100 characters or fewer.");
-      continue;
-    }
-    const key = categoryKey(name);
-    if (categoryIds.has(key) || categoryErrors.has(key)) continue;
-    try {
-      const id = randomUUID();
-      const [created] = await db.insert(productCategories).values({
-        id, businessId: context.businessId, name, parentCategoryId: null
-      }).returning({ id: productCategories.id });
-      const categoryId = created?.id ?? id;
-      categoryIds.set(key, categoryId);
-      await db.insert(auditEvents).values({
-        id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-        action: "product_category.created", entityType: "product_category", entityId: categoryId,
-        metadata: { name, source: "csv_import" }
-      });
-    } catch (error) {
-      // A concurrent import may have created the same case-insensitive category.
-      const refreshed = await db.select({ id: productCategories.id, name: productCategories.name })
-        .from(productCategories).where(eq(productCategories.businessId, context.businessId));
-      const match = refreshed.find((category: { id: string; name: string }) => categoryKey(category.name) === key);
-      if (match) categoryIds.set(key, match.id);
-      else categoryErrors.set(key, error instanceof Error ? error.message : "Unable to resolve product category.");
-    }
-  }
-
+  const plannedCategories = new Map<string, { id: string; name: string }>();
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     const row = Number.isSafeInteger(item.sourceRow) && (item.sourceRow as number) > 0 ? item.sourceRow as number : index + 1;
     try {
       if (item._conversionError) throw new CatalogueValidationError(item._conversionError);
       const stockMicros = item.openingStockMicros ?? 0;
-      const normalizedUnit = normalizeCsvImportUnit(item.baseUnit);
-      if (!BASE_UNITS.has(normalizedUnit)) throw new CatalogueValidationError("Unsupported unit: " + item.baseUnit);
-      if (!Number.isSafeInteger(stockMicros) || stockMicros < 0) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with up to 6 decimal places.");
+      if (!Number.isSafeInteger(stockMicros) || stockMicros < 0) {
+        throw new CatalogueValidationError("Opening stock must be a non-negative quantity with up to 6 decimal places.");
+      }
       if (stockMicros > 0 && (!context.storeId || (item.costPriceMinor ?? 0) <= 0)) {
         throw new CatalogueValidationError("Opening stock requires a selected store and a positive cost price.");
       }
-      const categoryName = item.categoryName?.trim();
-      const key = categoryName ? categoryKey(categoryName) : "";
-      if (key && categoryErrors.has(key)) throw new CatalogueValidationError(categoryErrors.get(key)!);
-      const categoryId = item.categoryId ?? (key ? categoryIds.get(key) ?? null : null);
-      if (key && !categoryId) throw new CatalogueValidationError("Unable to resolve product category.");
-
-      const product = await withStoreWriteLock<{ id: string }>(context.storeId ?? context.businessId, () =>
-        db.transaction(async (tx: any): Promise<{ id: string }> => {
-          const validated = validateProductInput({ ...item, baseUnit: normalizedUnit, categoryId });
-          await assertCatalogueReferences(tx, context.businessId, categoryId, validated.sku, validated.barcodes);
-          const productId = randomUUID();
-          const [created] = await tx.insert(products).values({
-            id: productId, businessId: context.businessId, categoryId,
-            sku: validated.sku, name: validated.name, description: item.description?.trim() || null,
-            baseUnit: validated.baseUnit, quantityScale: 1000000,
-            sellingPriceMinor: item.sellingPriceMinor, costPriceMinor: validated.costPriceMinor,
-            taxRateBps: validated.taxRateBps, brand: validated.brand, hsnCode: validated.hsnCode,
-            mrpMinor: validated.mrpMinor
-          }).returning();
-          if (validated.barcodes.length) await tx.insert(productBarcodes).values(validated.barcodes.map(barcode => ({
-            id: randomUUID(), businessId: context.businessId, productId, barcode
-          })));
-          await tx.insert(auditEvents).values({
-            id: randomUUID(), businessId: context.businessId, actorUserId: context.userId,
-            action: "product.created", entityType: "product", entityId: productId,
-            metadata: { sku: validated.sku, name: validated.name, baseUnit: validated.baseUnit,
-              sellingPriceMinor: item.sellingPriceMinor, taxRateBps: validated.taxRateBps,
-              barcodeCount: validated.barcodes.length, source: "csv_import" }
-          });
-
-          if (stockMicros > 0) {
-            const storeId = context.storeId!;
-            const unitCostMinor = item.costPriceMinor ?? 0;
-            const now = new Date();
-            const [balance] = await tx.select().from(inventoryBalances).where(and(
-              eq(inventoryBalances.businessId, context.businessId),
-              eq(inventoryBalances.storeId, storeId), eq(inventoryBalances.productId, productId)
-            )).limit(1);
-            if (balance) {
-              await tx.update(inventoryBalances).set({
-                quantityMicros: sql`${inventoryBalances.quantityMicros} + ${stockMicros}`, updatedAt: now
-              }).where(and(eq(inventoryBalances.businessId, context.businessId),
-                eq(inventoryBalances.storeId, storeId), eq(inventoryBalances.productId, productId)));
-            } else {
-              await tx.insert(inventoryBalances).values({
-                businessId: context.businessId, storeId, productId, quantityMicros: stockMicros, updatedAt: now
-              });
-            }
-            const movementId = randomUUID();
-            await tx.insert(inventoryMovements).values({
-              id: movementId, businessId: context.businessId, storeId, productId,
-              movementType: "opening", quantityDeltaMicros: stockMicros, unitCostMinor,
-              referenceType: "product_csv_import", referenceId: productId,
-              idempotencyKey: "csv-opening:" + movementId, actorUserId: context.userId,
-              note: "Opening stock CSV import", occurredAt: now
-            });
-            const value = (BigInt(unitCostMinor) * BigInt(stockMicros) + 500_000n) / 1_000_000n;
-            if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
-            if (value > 0n) await postJournalEntryInTransaction(tx, context, {
-              idempotencyKey: "inventory-movement:" + movementId,
-              description: "Opening inventory valuation", sourceType: "inventory_movement", sourceId: movementId,
-              lines: [{ accountCode: "1200", debitMinor: Number(value) }, { accountCode: "3005", creditMinor: Number(value) }]
-            });
-          }
-          return { id: productId };
-        }, { behavior: "immediate" })
-      );
-      results.push({ row, status: "created", productId: product.id });
+      const normalizedUnit = normalizeCsvImportUnit(item.baseUnit);
+      const categoryName = item.categoryName?.trim() || null;
+      let categoryId = item.categoryId ?? null;
+      if (categoryName) {
+        if (categoryName.length > 100) throw new CatalogueValidationError("Category name must be 100 characters or fewer.");
+        const key = categoryKey(categoryName);
+        const existing = categoryIds.get(key);
+        if (existing && !existing.active) throw new CatalogueValidationError("This category exists but is inactive. Activate it before importing products.");
+        if (!existing && !plannedCategories.has(key)) plannedCategories.set(key, { id: randomUUID(), name: categoryName });
+        categoryId = existing?.id ?? plannedCategories.get(key)!.id;
+      } else if (categoryId) {
+        const existing = [...categoryIds.values()].find(category => category.id === categoryId);
+        if (!existing?.active) throw new CatalogueValidationError("Select an active category belonging to this business.");
+      }
+      const product = validateProductInput({ ...item, baseUnit: normalizedUnit, categoryId });
+      const skuKey = product.sku.toLowerCase();
+      if (existingSkus.has(skuKey) || skuSet.has(skuKey)) {
+        rowResults[index] = { row, status: "skipped_duplicate", message: "This SKU is already assigned to another product." };
+        continue;
+      }
+      const duplicateBarcode = product.barcodes.find(barcode => existingBarcodes.has(barcode) || barcodeSet.has(barcode));
+      if (duplicateBarcode) {
+        rowResults[index] = { row, status: "skipped_duplicate", message: "A barcode is already assigned to another product." };
+        continue;
+      }
+      if (stockMicros > 0) {
+        for (const code of ["1200", "3005"]) {
+          const account = accountMap.get(code);
+          if (account && !account.active) throw new CatalogueValidationError("Required opening-stock ledger account " + code + " is inactive.");
+        }
+      }
+      const value = stockMicros > 0
+        ? (BigInt(item.costPriceMinor ?? 0) * BigInt(stockMicros) + 500_000n) / 1_000_000n
+        : 0n;
+      if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
+      skuSet.add(skuKey);
+      for (const barcode of product.barcodes) barcodeSet.add(barcode);
+      normalizedRows.push({ index, row, item, product, categoryName, stockMicros, valueMinor: Number(value) });
     } catch (error) {
-      const message = getImportErrorMessage(error);
-      const duplicate = error instanceof InventoryConflictError || /already assigned|SKU is already/i.test(message);
-      results.push({ row, status: duplicate ? "skipped_duplicate" : "error", message });
+      rowResults[index] = { row, status: "error", message: getImportErrorMessage(error) };
     }
   }
-  return { total: items.length, created: results.filter(r => r.status === "created").length,
-    skipped: results.filter(r => r.status === "skipped_duplicate").length,
-    failed: results.filter(r => r.status === "error").length, results };
+
+  if (normalizedRows.length) {
+    const statements: Array<{ sql: string; args: any[] }> = [];
+    const now = Date.now();
+    const storeId = context.storeId;
+
+    // Missing categories are inserted once per normalized name. The category
+    // audit is conditional on our generated ID actually being inserted.
+    for (const [key, category] of plannedCategories) {
+      statements.push({
+        sql: "INSERT INTO product_categories (id, business_id, name, parent_category_id) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING",
+        args: [category.id, context.businessId, category.name]
+      });
+      statements.push({
+        sql: "INSERT INTO audit_events (id, business_id, actor_user_id, action, entity_type, entity_id, metadata) SELECT ?, ?, ?, 'product_category.created', 'product_category', ?, ? WHERE EXISTS (SELECT 1 FROM product_categories WHERE id = ? AND business_id = ?)",
+        args: [randomUUID(), context.businessId, context.userId, category.id, JSON.stringify({ name: category.name, source: "csv_import" }), category.id, context.businessId]
+      });
+    }
+
+    // Add only the two accounts needed by opening-stock valuation. Journal
+    // lines resolve account IDs by business + code inside the same atomic batch.
+    if (needsOpeningJournal) {
+      const missingAccounts = [
+        { code: "1200", name: "Inventory Asset", type: "asset", normal: "debit" },
+        { code: "3005", name: "Opening Balance Equity", type: "equity", normal: "credit" }
+      ].filter(account => !accountMap.has(account.code));
+      if (missingAccounts.length) {
+        const values = missingAccounts.map(() => "(?, ?, ?, ?, ?, 1, 1)").join(", ");
+        const args = missingAccounts.flatMap(account => [randomUUID(), context.businessId, account.code, account.name, account.type, account.normal]);
+        // Keep the account rows in a single INSERT; account IDs are looked up by code below.
+        statements.push({
+          sql: "INSERT INTO ledger_accounts (id, business_id, code, name, account_type, normal_balance, is_system, is_active) VALUES " + values + " ON CONFLICT(business_id, code) DO NOTHING",
+          args: missingAccounts.flatMap(account => [randomUUID(), context.businessId, account.code, account.name, account.type, account.normal])
+        });
+      }
+    }
+
+    for (const entry of normalizedRows) {
+      const { item, product, categoryName, stockMicros, valueMinor } = entry;
+      const productId = randomUUID();
+      const category = categoryName ? categoryIds.get(categoryKey(categoryName)) ?? plannedCategories.get(categoryKey(categoryName)) : undefined;
+      const categoryExpression = categoryName
+        ? "(SELECT id FROM product_categories WHERE business_id = ? AND lower(name) = ? AND is_active = 1 LIMIT 1)"
+        : category?.id ? "?" : "NULL";
+      const productArgs: any[] = [productId, context.businessId];
+      if (categoryName) productArgs.push(context.businessId, categoryKey(categoryName));
+      else if (category?.id) productArgs.push(category.id);
+      productArgs.push(product.sku, product.name, item.description?.trim() || null, product.brand, product.hsnCode,
+        product.mrpMinor, product.baseUnit, 1_000_000, item.sellingPriceMinor, product.costPriceMinor, product.taxRateBps);
+      statements.push({
+        sql: "INSERT INTO products (id, business_id, category_id, sku, name, description, brand, hsn_code, mrp_minor, base_unit, quantity_scale, selling_price_minor, cost_price_minor, tax_rate_bps) VALUES (?, ?, " + categoryExpression + ", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        args: productArgs
+      });
+      if (product.barcodes.length) {
+        const barcodeValues = product.barcodes.map(() => "(?, ?, ?, ?)").join(", ");
+        statements.push({
+          sql: "INSERT INTO product_barcodes (id, business_id, product_id, barcode) VALUES " + barcodeValues,
+          args: product.barcodes.flatMap(barcode => [randomUUID(), context.businessId, productId, barcode])
+        });
+      }
+      statements.push({
+        sql: "INSERT INTO audit_events (id, business_id, actor_user_id, action, entity_type, entity_id, metadata) VALUES (?, ?, ?, 'product.created', 'product', ?, ?)",
+        args: [randomUUID(), context.businessId, context.userId, productId, JSON.stringify({
+          sku: product.sku, name: product.name, baseUnit: product.baseUnit,
+          sellingPriceMinor: item.sellingPriceMinor, taxRateBps: product.taxRateBps,
+          barcodeCount: product.barcodes.length, source: "csv_import"
+        })]
+      });
+
+      if (stockMicros > 0) {
+        if (!storeId) throw new CatalogueValidationError("A store-scoped context is required for opening stock.");
+        const movementId = randomUUID();
+        const movementKey = "csv-opening:" + movementId;
+        const journalKey = "inventory-movement:" + movementId;
+        const entryDate = new Date(now).toISOString().slice(0, 10);
+        const lines = [
+          { accountCode: "1200", debitMinor: valueMinor, creditMinor: 0, description: null },
+          { accountCode: "3005", debitMinor: 0, creditMinor: valueMinor, description: null }
+        ];
+        const fingerprint = createHash("sha256").update(JSON.stringify({
+          businessId: context.businessId, storeId, entryDate, description: "Opening inventory valuation",
+          sourceType: "inventory_movement", sourceId: movementId, lines, reversalOfId: null
+        })).digest("hex");
+        statements.push({
+          sql: "INSERT INTO inventory_balances (business_id, store_id, product_id, quantity_micros, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(store_id, product_id) DO UPDATE SET quantity_micros = inventory_balances.quantity_micros + excluded.quantity_micros, updated_at = excluded.updated_at",
+          args: [context.businessId, storeId, productId, stockMicros, now]
+        });
+        statements.push({
+          sql: "INSERT INTO inventory_movements (id, business_id, store_id, product_id, movement_type, quantity_delta_micros, unit_cost_minor, reference_type, reference_id, idempotency_key, actor_user_id, note, occurred_at) VALUES (?, ?, ?, ?, 'opening', ?, ?, 'product_csv_import', ?, ?, ?, 'Opening stock CSV import', ?)",
+          args: [movementId, context.businessId, storeId, productId, stockMicros, product.costPriceMinor, productId, movementKey, context.userId, now]
+        });
+        if (valueMinor > 0) {
+          statements.push({
+            sql: "INSERT INTO store_counters (business_id, store_id, counter_key, current_value, updated_at) VALUES (?, ?, 'journal_entry', 1, ?) ON CONFLICT(store_id, counter_key) DO UPDATE SET current_value = store_counters.current_value + 1, updated_at = excluded.updated_at",
+            args: [context.businessId, storeId, now]
+          });
+          const journalId = randomUUID();
+          statements.push({
+            sql: "INSERT INTO journal_entries (id, business_id, store_id, entry_number, entry_date, description, source_type, source_id, reversal_of_id, idempotency_key, request_fingerprint, created_by_user_id) VALUES (?, ?, ?, 'JE-' || printf('%08d', (SELECT current_value FROM store_counters WHERE store_id = ? AND counter_key = 'journal_entry')), ?, 'Opening inventory valuation', 'inventory_movement', ?, NULL, ?, ?, ?)",
+            args: [journalId, context.businessId, storeId, storeId, entryDate, movementId, journalKey, fingerprint, context.userId]
+          });
+          statements.push({
+            sql: "INSERT INTO journal_lines (id, business_id, store_id, journal_entry_id, account_id, description, debit_minor, credit_minor) VALUES (?, ?, ?, ?, (SELECT id FROM ledger_accounts WHERE business_id = ? AND code = '1200' AND is_active = 1), NULL, ?, 0), (?, ?, ?, ?, (SELECT id FROM ledger_accounts WHERE business_id = ? AND code = '3005' AND is_active = 1), NULL, 0, ?)",
+            args: [randomUUID(), context.businessId, storeId, journalId, context.businessId, valueMinor,
+              randomUUID(), context.businessId, storeId, journalId, context.businessId, valueMinor]
+          });
+        }
+      }
+      rowResults[entry.index] = { row: entry.row, status: "created", productId };
+    }
+
+    try {
+      await withStoreWriteLock(context.storeId ?? context.businessId, () =>
+        withSqliteWriteRetry(() => client.batch(statements, "write"))
+      );
+    } catch (error) {
+      const message = getImportErrorMessage(error);
+      for (const entry of normalizedRows) {
+        rowResults[entry.index] = { row: entry.row, status: "error", message };
+      }
+    }
+  }
+
+  const results = rowResults.map((result, index) => result ?? ({
+    row: Number.isSafeInteger(items[index].sourceRow) && (items[index].sourceRow as number) > 0 ? items[index].sourceRow as number : index + 1,
+    status: "error" as const, message: "Import row was not processed."
+  }));
+  return {
+    total: items.length,
+    created: results.filter(result => result.status === "created").length,
+    skipped: results.filter(result => result.status === "skipped_duplicate").length,
+    failed: results.filter(result => result.status === "error").length,
+    results
+  };
 }
 
 export async function recordInventoryMovement(db: any, context: RetailBusinessContext, input: {

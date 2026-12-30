@@ -755,14 +755,14 @@ app.post("/products/import-batch", async (c) => {
     }
     const toMinor = (value: unknown) => {
       const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
-      if (!/^\\d+(?:\\.\\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
+      if (!/^\d+(?:\.\d{1,2})?$/.test(raw)) throw new CatalogueValidationError("Prices must be non-negative INR amounts with at most 2 decimal places.");
       const minor = Math.round(Number(raw) * 100);
       if (!Number.isSafeInteger(minor)) throw new CatalogueValidationError("Price exceeds the supported integer-paise range.");
       return minor;
     };
     const toMicros = (value: unknown) => {
       const raw = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "0";
-      if (!/^\\d+(?:\\.\\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with at most 6 decimal places.");
+      if (!/^\d+(?:\.\d{1,6})?$/.test(raw)) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with at most 6 decimal places.");
       const micros = Math.round(Number(raw) * 1000000);
       if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
       return micros;

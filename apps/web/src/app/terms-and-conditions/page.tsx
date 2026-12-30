@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { PublicPage } from "@/components/public-page";
+
+export const metadata: Metadata = { title: "Terms & Conditions — Kinbu by TradiantQ", alternates: { canonical: "/terms-and-conditions" } };
 
 export default function TermsPage() {
   return <PublicPage title="Kinbu Terms & Conditions" intro="These Terms & Conditions govern access to and use of Kinbu — Business OS, operated by TradiantQ." updated="30 December 2026" sections={[

@@ -25,7 +25,8 @@ function parseCsv(source:string):string[][] {
   row.push(cell);if(row.some(v=>v.trim()))rows.push(row);if(quoted)throw new Error("CSV contains an unclosed quoted field.");return rows;
 }
 const UNIT_ALIASES = new Set(["pcs","pc","piece","pieces","nos","no","unit","units","pkt","pack"]);
-function normalizeUnit(value:string){const unit=value.trim().toLowerCase();return UNIT_ALIASES.has(unit)?"each":unit;}\nfunction moneyMinor(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))return null;const n=Number(value);const minor=Math.round(n*100);return Number.isSafeInteger(minor)&&minor>=0?minor:null;}
+function normalizeUnit(value:string){const unit=value.trim().toLowerCase();return UNIT_ALIASES.has(unit)?"each":unit;}
+function moneyMinor(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))return null;const n=Number(value);const minor=Math.round(n*100);return Number.isSafeInteger(minor)&&minor>=0?minor:null;}
 function stockMicros(value:string){if(!/^\d+(?:\.\d{1,6})?$/.test(value.trim()))return null;const n=Number(value);const micros=Math.round(n*1_000_000);return Number.isSafeInteger(micros)&&micros>=0?micros:null;}
 function downloadSample(){const url=URL.createObjectURL(new Blob([template],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="products-opening-stock-sample.csv";a.click();URL.revokeObjectURL(url);}
 export function ProductsCsvImport({businessId,categories,onClose,onImported}:Props){

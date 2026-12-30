@@ -687,7 +687,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           return { name: String(item.name ?? ""), sku: String(item.sku ?? ""), baseUnit: String(item.unit ?? ""),
             costPriceMinor: toMinor(item.cost_price_inr ?? "0"), sellingPriceMinor: toMinor(item.selling_price_inr),
             openingStockMicros: toMicros(item.opening_stock ?? "0"),
-            categoryName: typeof item.categoryName === "string" && item.categoryName.trim() ? item.categoryName.trim() : null,\n            categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
+            categoryName: typeof item.categoryName === "string" && item.categoryName.trim() ? item.categoryName.trim() : null,
+            categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
             barcodes: barcode ? [barcode] : [], sourceRow };
         } catch (error) {
           return { name: "", sku: "", baseUnit: "each", sellingPriceMinor: 0, costPriceMinor: 0,

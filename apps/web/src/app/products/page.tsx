@@ -19,7 +19,7 @@ function csvCell(value:unknown){let text=String(value??"");if(/^[=+@-]/.test(tex
 function toMinor(value:string){const amount=Number(value);if(!Number.isFinite(amount)||amount<0||!Number.isSafeInteger(Math.round(amount*100)))throw new Error("Invalid price in CSV.");return Math.round(amount*100);}
 
 export default function ProductsPage(){
- const {businessId,permissions}=useBusinessContext(); const canWrite=permissions.includes("products.write");
+ const {businessId,storeId,permissions}=useBusinessContext(); const canWrite=permissions.includes("products.write");
  const [products,setProducts]=useState<Product[]>([]),[categories,setCategories]=useState<Category[]>([]);
  const [draft,setDraft]=useState<Draft>(blank),[editing,setEditing]=useState<string|null>(null),[categoryEditing,setCategoryEditing]=useState<string|null>(null);
  const [categoryName,setCategoryName]=useState(""),[categoryParent,setCategoryParent]=useState(""),[categoryFilter,setCategoryFilter]=useState(""),[search,setSearch]=useState(""),[includeInactive,setIncludeInactive]=useState(false);
@@ -50,6 +50,6 @@ export default function ProductsPage(){
   <section className="panel catalogue-list"><div className="panel-heading"><div><div className="eyebrow">BUSINESS CATALOGUE</div><h2>Products <span className="count-chip">{visible.length}</span></h2></div><button className="secondary-button" onClick={()=>refresh().catch(e=>setError(e.message))}>Refresh</button></div>
    {loading?<p className="muted">Loading catalogue…</p>:visible.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Barcode(s)</th><th>Category</th><th>Brand / HSN</th><th>Cost</th><th>Selling</th><th>MRP</th><th>Tax</th>{canWrite&&<th>Status / actions</th>}</tr></thead><tbody>{visible.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.baseUnit}</small></td><td>{p.sku}</td><td>{p.barcodes.join(", ")||"—"}</td><td>{categories.find(c=>c.id===p.categoryId)?.name??"—"}</td><td>{p.brand||"—"}<small>{p.hsnCode||"No HSN"}</small></td><td>{money(p.costPriceMinor)}</td><td>{money(p.sellingPriceMinor)}</td><td>{p.mrpMinor===null?"—":money(p.mrpMinor)}</td><td>{(p.taxRateBps/100).toFixed(2)}%</td>{canWrite&&<td><button className="link-button" onClick={()=>editProduct(p)}>Edit</button><button className="link-button" onClick={()=>void toggleProduct(p)}>{p.isActive?"Deactivate":"Activate"}</button></td>}</tr>)}</tbody></table></div>:<div className="empty-state"><h3>No products found</h3><p>Create a product or change the current filters.</p></div>}
   </section>
-  {error&&<div className="inline-error" role="alert">{error}</div>}{notice&&<div className="inline-success" role="status">{notice}</div>}{showImport&&businessId&&<ProductsCsvImport businessId={businessId} categories={categories} onClose={()=>setShowImport(false)} onImported={refresh}/>}
+  {error&&<div className="inline-error" role="alert">{error}</div>}{notice&&<div className="inline-success" role="status">{notice}</div>}{showImport&&businessId&&<ProductsCsvImport businessId={businessId} storeId={storeId} categories={categories} onClose={()=>setShowImport(false)} onImported={refresh}/>}
  </DashboardShell>;
 }

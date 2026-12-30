@@ -679,14 +679,21 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
         if (!Number.isSafeInteger(micros)) throw new CatalogueValidationError("Opening stock exceeds the supported quantity range.");
         return micros;
       };
-      const items = request.body.items.map(item => ({
-        name: String(item.name ?? ""), sku: String(item.sku ?? ""), baseUnit: String(item.unit ?? ""),
-        costPriceMinor: toMinor(item.cost_price_inr ?? "0"), sellingPriceMinor: toMinor(item.selling_price_inr),
-        openingStockMicros: toMicros(item.opening_stock ?? "0"),
-        categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
-        barcodes: typeof item.barcode === "string" && item.barcode.trim() ? [item.barcode.trim()] : [],
-        sourceRow: Number.isSafeInteger(item.sourceRow) ? Number(item.sourceRow) : undefined
-      }));
+      const items = request.body.items.map((raw, index) => {
+        const item = raw as Record<string, unknown>;
+        const sourceRow = Number.isSafeInteger(item.sourceRow) ? Number(item.sourceRow) : index + 1;
+        try {
+          const barcode = typeof item.barcode === "string" && item.barcode.trim() ? item.barcode.trim() : null;
+          return { name: String(item.name ?? ""), sku: String(item.sku ?? ""), baseUnit: String(item.unit ?? ""),
+            costPriceMinor: toMinor(item.cost_price_inr ?? "0"), sellingPriceMinor: toMinor(item.selling_price_inr),
+            openingStockMicros: toMicros(item.opening_stock ?? "0"),
+            categoryId: typeof item.categoryId === "string" && item.categoryId ? item.categoryId : null,
+            barcodes: barcode ? [barcode] : [], sourceRow };
+        } catch (error) {
+          return { name: "", sku: "", baseUnit: "each", sellingPriceMinor: 0, costPriceMinor: 0,
+            openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
+        }
+      });
       await assertPlanCapacity(database.db, context.businessId, "products", items.length);
       return await importProductsWithOpeningStock(database.db, context, items);
     } catch (error) { return sendDomainError(reply, error); }

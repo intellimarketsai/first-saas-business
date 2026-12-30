@@ -212,19 +212,6 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
     const now = Date.now();
     const storeId = context.storeId;
 
-    // Missing categories are inserted once per normalized name. The category
-    // audit is conditional on our generated ID actually being inserted.
-    for (const [key, category] of plannedCategories) {
-      statements.push({
-        sql: "INSERT INTO product_categories (id, business_id, name, parent_category_id) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING",
-        args: [category.id, context.businessId, category.name]
-      });
-      statements.push({
-        sql: "INSERT INTO audit_events (id, business_id, actor_user_id, action, entity_type, entity_id, metadata) SELECT ?, ?, ?, 'product_category.created', 'product_category', ?, ? WHERE EXISTS (SELECT 1 FROM product_categories WHERE id = ? AND business_id = ?)",
-        args: [randomUUID(), context.businessId, context.userId, category.id, JSON.stringify({ name: category.name, source: "csv_import" }), category.id, context.businessId]
-      });
-    }
-
     // Add only the two accounts needed by opening-stock valuation. Journal
     // lines resolve account IDs by business + code inside the same atomic batch.
     if (needsOpeningJournal) {
@@ -322,7 +309,22 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
 
     try {
       await withStoreWriteLock(context.storeId ?? context.businessId, () =>
-        withSqliteWriteRetry(() => client.batch(statements, "write"))
+        withSqliteWriteRetry(async () => {
+          // Categories are shared CSV reference data, not per-product data.
+          // Commit them separately so a product/journal batch rollback cannot
+          // remove the category that should remain available for later imports.
+          for (const category of plannedCategories.values()) {
+            await client.execute({
+              sql: "INSERT INTO product_categories (id, business_id, name, parent_category_id) VALUES (?, ?, ?, NULL) ON CONFLICT DO NOTHING",
+              args: [category.id, context.businessId, category.name]
+            });
+            await client.execute({
+              sql: "INSERT INTO audit_events (id, business_id, actor_user_id, action, entity_type, entity_id, metadata) SELECT ?, ?, ?, 'product_category.created', 'product_category', ?, ? WHERE EXISTS (SELECT 1 FROM product_categories WHERE id = ? AND business_id = ?)",
+              args: [randomUUID(), context.businessId, context.userId, category.id, JSON.stringify({ name: category.name, source: "csv_import" }), category.id, context.businessId]
+            });
+          }
+          await client.batch(statements, "write");
+        })
       );
     } catch (error) {
       const message = getImportErrorMessage(error);

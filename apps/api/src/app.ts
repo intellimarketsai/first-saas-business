@@ -656,7 +656,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
         required: ["name", "sku", "unit", "selling_price_inr"],
         properties: { name: { type: "string", minLength: 1, maxLength: 180 }, sku: { type: "string", minLength: 1, maxLength: 80 },
           unit: { type: "string", minLength: 1, maxLength: 20 }, barcode: { type: ["string", "null"], maxLength: 64 },
-          categoryId: { type: ["string", "null"] }, cost_price_inr: { type: ["string", "number"] },
+          categoryId: { type: ["string", "null"] }, categoryName: { type: ["string", "null"], maxLength: 100 }, cost_price_inr: { type: ["string", "number"] },
           selling_price_inr: { type: ["string", "number"] }, opening_stock: { type: ["string", "number"] },
           sourceRow: { type: "integer", minimum: 1 } } } }
     } } }

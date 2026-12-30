@@ -97,6 +97,7 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
     const item = items[index];
     const row = Number.isSafeInteger(item.sourceRow) && (item.sourceRow as number) > 0 ? item.sourceRow as number : index + 1;
     try {
+      if (item._conversionError) throw new CatalogueValidationError(item._conversionError);
       const stockMicros = item.openingStockMicros ?? 0;
       if (!Number.isSafeInteger(stockMicros) || stockMicros < 0) throw new CatalogueValidationError("Opening stock must be a non-negative quantity with up to 6 decimal places.");
       if (stockMicros > 0 && (!context.storeId || (item.costPriceMinor ?? 0) <= 0)) {

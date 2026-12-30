@@ -173,16 +173,22 @@ test("CSV bulk import creates opening stock and posts Inventory Asset against Op
     await syncSupabaseIdentity(db, { id: userId, email: "csv-import-" + suffix + "@example.test", displayName: "CSV Import Tester", emailVerifiedAt: new Date() });
     const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "CSV Import Mart", storeName: "Main Store", storeCode: "CI-" + suffix.slice(0, 6) });
     const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    let batchCalls = 0;
+    const originalBatch = db.$client.batch.bind(db.$client);
+    db.$client.batch = (...args) => { batchCalls += 1; return originalBatch(...args); };
     const result = await importProductsWithOpeningStock(db, context, [
       { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", baseUnit: "PCS", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, categoryName: " Fresh Produce ", sourceRow: 2 },
       { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 3 },
-      { sku: "CSV-SECOND-" + suffix.slice(0, 5), name: "Imported Lentils", baseUnit: "pieces", sellingPriceMinor: 1200, costPriceMinor: 700, openingStockMicros: 0, categoryName: "FRESH PRODUCE", sourceRow: 4 }
+      { sku: "CSV-SECOND-" + suffix.slice(0, 5), name: "Imported Lentils", baseUnit: "pieces", sellingPriceMinor: 1200, costPriceMinor: 700, openingStockMicros: 0, categoryName: "FRESH PRODUCE", sourceRow: 4 },
+      { sku: "CSV-THIRD-" + suffix.slice(0, 5), name: "Imported Flour", baseUnit: "kg", sellingPriceMinor: 1800, costPriceMinor: 1100, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 5 },
+      { sku: "CSV-FOURTH-" + suffix.slice(0, 5), name: "Duplicate barcode", barcode: "8901234567890", baseUnit: "each", sellingPriceMinor: 900, costPriceMinor: 450, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 6 }
     ]);
-    assert.equal(result.created, 2);
-    assert.equal(result.skipped, 1);
+    assert.equal(batchCalls, 1, "all valid rows must use one atomic libSQL batch");
+    assert.equal(result.created, 3);
+    assert.equal(result.skipped, 2);
     assert.equal(result.failed, 0);
     const importedProducts = await db.select().from(products);
-    assert.equal(importedProducts.length, 2);
+    assert.equal(importedProducts.length, 3);
     assert.ok(importedProducts.every(product => product.baseUnit === "each"));
     assert.equal(importedProducts[0].categoryId, importedProducts[1].categoryId);
     const importedCategories = await db.select().from(productCategories);

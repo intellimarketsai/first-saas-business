@@ -102,7 +102,6 @@ export type WorkerBindings = {
   RAZORPAY_PLAN_SCALE?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
   RAZORPAY_WEBHOOK_TEST_MODE?: string;
-  RAZORPAY_WEBHOOK_TEST_SECRET?: string;
   WEB_ORIGINS: string;
   APP_ENV?: string;
   RATE_LIMIT_MODE?: "cloudflare" | "mock" | "off";
@@ -1125,7 +1124,7 @@ app.post("/webhooks/razorpay", async (c) => {
     const eventId = c.req.header("x-razorpay-event-id");
     if (c.env.RAZORPAY_WEBHOOK_TEST_MODE === "true") {
       if (c.env.APP_ENV === "production") return c.json({ error: "Webhook test mode is forbidden in production." }, 503);
-      const testSecret = c.env.RAZORPAY_WEBHOOK_TEST_SECRET;
+      const testSecret = c.env.RAZORPAY_WEBHOOK_SECRET;
       if (!testSecret || !signature || !verifyRazorpayWebhookSignature(rawBody, signature, testSecret)) {
         return c.json({ error: "Invalid test webhook signature." }, 400);
       }

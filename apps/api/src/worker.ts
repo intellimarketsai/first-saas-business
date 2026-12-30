@@ -780,7 +780,7 @@ app.post("/products/import-batch", async (c) => {
           costPriceMinor: toMinor(raw.cost_price_inr ?? "0"),
           sellingPriceMinor: toMinor(raw.selling_price_inr),
           openingStockMicros: toMicros(raw.opening_stock ?? "0"),
-          categoryId: typeof raw.categoryId === "string" && raw.categoryId ? raw.categoryId : null,
+          categoryName: typeof raw.categoryName === "string" && raw.categoryName.trim() ? raw.categoryName.trim() : null,\n          categoryId: typeof raw.categoryId === "string" && raw.categoryId ? raw.categoryId : null,
           barcodes: barcode ? [barcode] : [], sourceRow
         };
       } catch (error) {

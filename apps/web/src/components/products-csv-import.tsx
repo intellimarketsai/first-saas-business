@@ -24,7 +24,8 @@ function parseCsv(source:string):string[][] {
   for(let i=0;i<text.length;i++){const ch=text[i];if(ch==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++;}else quoted=!quoted;}else if(ch===","&&!quoted){row.push(cell);cell="";}else if((ch==="\n"||ch==="\r")&&!quoted){if(ch==="\r"&&text[i+1]==="\n")i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell="";}else cell+=ch;}
   row.push(cell);if(row.some(v=>v.trim()))rows.push(row);if(quoted)throw new Error("CSV contains an unclosed quoted field.");return rows;
 }
-const UNIT_ALIASES = new Set(["pcs","pc","piece","pieces","nos","no","unit","units","pkt","pack"]);\nfunction normalizeUnit(value:string){const unit=value.trim().toLowerCase();return UNIT_ALIASES.has(unit)?"each":unit;}\nfunction moneyMinor(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))return null;const n=Number(value);const minor=Math.round(n*100);return Number.isSafeInteger(minor)&&minor>=0?minor:null;}
+const UNIT_ALIASES = new Set(["pcs","pc","piece","pieces","nos","no","unit","units","pkt","pack"]);
+function normalizeUnit(value:string){const unit=value.trim().toLowerCase();return UNIT_ALIASES.has(unit)?"each":unit;}\nfunction moneyMinor(value:string){if(!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))return null;const n=Number(value);const minor=Math.round(n*100);return Number.isSafeInteger(minor)&&minor>=0?minor:null;}
 function stockMicros(value:string){if(!/^\d+(?:\.\d{1,6})?$/.test(value.trim()))return null;const n=Number(value);const micros=Math.round(n*1_000_000);return Number.isSafeInteger(micros)&&micros>=0?micros:null;}
 function downloadSample(){const url=URL.createObjectURL(new Blob([template],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="products-opening-stock-sample.csv";a.click();URL.revokeObjectURL(url);}
 export function ProductsCsvImport({businessId,categories,onClose,onImported}:Props){
@@ -41,7 +42,8 @@ export function ProductsCsvImport({businessId,categories,onClose,onImported}:Pro
    const sku=values.sku.trim().toLowerCase(),barcode=values.barcode.trim();
    if(sku&&seenSku.has(sku))errors.push("Duplicate SKU in this file");if(sku)seenSku.add(sku);
    if(barcode&&seenBarcode.has(barcode))errors.push("Duplicate barcode in this file");if(barcode)seenBarcode.add(barcode);
-   if(values.unit.trim()&&!["each","g","kg","ml","l","pack","box","metre"].includes(normalizeUnit(values.unit)))errors.push("Unsupported unit");\n   return {line:row.line,values,errors};
+   if(values.unit.trim()&&!["each","g","kg","ml","l","pack","box","metre"].includes(normalizeUnit(values.unit)))errors.push("Unsupported unit");
+   return {line:row.line,values,errors};
   });
  },[rows,mapping,categories]);
  async function chooseFile(e:ChangeEvent<HTMLInputElement>){const file=e.target.files?.[0];e.target.value="";if(!file)return;setError("");setSummary(null);try{if(!file.name.toLowerCase().endsWith(".csv"))throw new Error("Choose a .csv file.");const parsed=parseCsv(await file.text());if(parsed.length<2)throw new Error("CSV needs a header and at least one data row.");const nextHeaders=parsed[0].map(h=>h.trim());setHeaders(nextHeaders);setRows(parsed.slice(1).map((values,i)=>({line:i+2,values})));const normalized=nextHeaders.map(h=>h.toLowerCase().trim());const next:Partial<Record<Field,number>>={};for(const f of fields){const idx=normalized.findIndex(h=>f.aliases.includes(h));if(idx>=0)next[f.key]=idx;}setMapping(next);}catch(err){setError(err instanceof Error?err.message:"Unable to read CSV.");setHeaders([]);setRows([]);}}

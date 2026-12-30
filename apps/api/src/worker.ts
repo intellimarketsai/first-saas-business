@@ -411,7 +411,7 @@ app.use("/reports/business-intelligence", businessContextMiddleware({ requireSto
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 
 app.get("/health", (c) => c.json({
-  status: "ok", service: "ai-bos-api-worker", phase: "phase-2-batch-b", version: "0.1.0"
+  status: "ok", service: "kinbu-api-worker", version: "0.1.0"
 }));
 
 app.get("/ready", async (c) => {
@@ -1132,7 +1132,7 @@ app.post("/webhooks/razorpay", async (c) => {
       return c.json({ received: true, verified: true, mock: true, eventId: eventId ?? null });
     }
     if (!c.env.RAZORPAY_WEBHOOK_SECRET) return c.json({ error: "Webhook verification secret is not configured." }, 503);
-    const result = await processRazorpayWebhook(getDatabase(c.env).db, { rawBody, signature, eventId }, c.env.RAZORPAY_WEBHOOK_SECRET);
+    const result = await processRazorpayWebhook(getDatabase(c.env).db, { rawBody, signature, eventId }, { RAZORPAY_WEBHOOK_SECRET: c.env.RAZORPAY_WEBHOOK_SECRET });
     return c.json(result);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });

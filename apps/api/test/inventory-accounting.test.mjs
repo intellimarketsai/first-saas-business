@@ -9,7 +9,7 @@ import { startInventoryCount, recordInventoryCountItem, completeInventoryCount }
 import { createSupplier, receiveGoods } from "../dist/modules/purchasing/purchasing.service.js";
 import { createSupplierInvoice } from "../dist/modules/purchasing/supplier-payables.service.js";
 import { reverseJournalEntry, getTrialBalance } from "../dist/modules/finance/accounting.service.js";
-import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts } from "../dist/db/schema.js";
+import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts, products, productCategories } from "../dist/db/schema.js";
 
 test("opening, shrinkage, count variance, receipt and invoice matching post balanced journals", async () => {
   const { db, close } = await createTestDatabase();
@@ -147,12 +147,19 @@ test("CSV bulk import creates opening stock and posts Inventory Asset against Op
     const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "CSV Import Mart", storeName: "Main Store", storeCode: "CI-" + suffix.slice(0, 6) });
     const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
     const result = await importProductsWithOpeningStock(db, context, [
-      { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", baseUnit: "kg", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, sourceRow: 2 },
-      { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, sourceRow: 3 }
+      { sku: "CSV-" + suffix.slice(0, 8), name: "Imported Rice", baseUnit: "PCS", sellingPriceMinor: 6000, costPriceMinor: 4850, openingStockMicros: 25_000_000, categoryName: " Fresh Produce ", sourceRow: 2 },
+      { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 3 },
+      { sku: "CSV-SECOND-" + suffix.slice(0, 5), name: "Imported Lentils", baseUnit: "pieces", sellingPriceMinor: 1200, costPriceMinor: 700, openingStockMicros: 0, categoryName: "FRESH PRODUCE", sourceRow: 4 }
     ]);
-    assert.equal(result.created, 1);
+    assert.equal(result.created, 2);
     assert.equal(result.skipped, 1);
     assert.equal(result.failed, 0);
+    const importedProducts = await db.select().from(products);
+    assert.equal(importedProducts.length, 2);
+    assert.ok(importedProducts.every(product => product.baseUnit === "each"));
+    assert.equal(importedProducts[0].categoryId, importedProducts[1].categoryId);
+    const importedCategories = await db.select().from(productCategories);
+    assert.equal(importedCategories.filter(category => category.name.toLowerCase() === "fresh produce").length, 1);
     const entries = await db.select().from(journalEntries);
     const lines = await db.select().from(journalLines);
     const accounts = await db.select().from(ledgerAccounts);

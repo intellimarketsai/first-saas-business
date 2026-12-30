@@ -51,7 +51,7 @@ import {
   type StoreInput
 } from "./modules/business/business.service.js";
 import {
-  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts,
+  createProduct, updateProduct, createProductCategory, updateProductCategory, importProducts, importProductsWithOpeningStock,
   findProductByBarcode
 } from "./modules/inventory/inventory.service.js";
 import { setInventoryReorderLevel, InventoryReorderValidationError } from "./modules/inventory/inventory-reorder.service.js";

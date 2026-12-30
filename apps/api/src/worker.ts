@@ -537,7 +537,7 @@ app.get("/inventory/movements", async (c) => {
     const context = c.get("businessContext");
     return c.json({ movements: await listInventoryMovements(getDatabase(c.env).db, context) });
   } catch (error) {
-    return sendDomainError(error, c.get("requestId") as string);
+    return sendDomainError(error, c.get("requestId") as string, c.env.APP_ENV);
   }
 });
 

@@ -186,14 +186,17 @@ export async function recordInventoryMovement(db: any, context: RetailBusinessCo
       if (movementValue > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
       const valueMinor = Number(movementValue);
       if (valueMinor > 0) {
-        const lines = input.movementType === "opening"
+        const isOpeningBalanceAdjustment = input.movementType === "adjustment" &&
+          input.quantityDeltaMicros > 0 &&
+          /\b(?:opening\s+(?:stock|balance|inventory)|initial\s+stock)\b/i.test(input.note?.trim() ?? "");
+        const lines = input.movementType === "opening" || isOpeningBalanceAdjustment
           ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "3005", creditMinor: valueMinor }]
           : input.movementType === "damage"
             ? [{ accountCode: "6100", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }]
             : input.quantityDeltaMicros > 0
               ? [{ accountCode: "1200", debitMinor: valueMinor }, { accountCode: "5050", creditMinor: valueMinor }]
               : [{ accountCode: "5050", debitMinor: valueMinor }, { accountCode: "1200", creditMinor: valueMinor }];
-        await postJournalEntryInTransaction(tx, context, { idempotencyKey: "inventory-movement:" + movement.id, description: input.movementType === "opening" ? "Opening inventory valuation" : input.movementType === "damage" ? "Inventory damage / shrinkage" : "Inventory count adjustment", sourceType: "inventory_movement", sourceId: movement.id, lines });
+        await postJournalEntryInTransaction(tx, context, { idempotencyKey: "inventory-movement:" + movement.id, description: input.movementType === "opening" || isOpeningBalanceAdjustment ? "Opening inventory valuation" : input.movementType === "damage" ? "Inventory damage / shrinkage" : "Inventory count adjustment", sourceType: "inventory_movement", sourceId: movement.id, lines });
       }
     }
     return { movement, balance: updatedBalance, replayed: false };

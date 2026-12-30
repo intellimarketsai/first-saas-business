@@ -8,6 +8,7 @@ import { createProduct, recordInventoryMovement } from "../dist/modules/inventor
 import { startInventoryCount, recordInventoryCountItem, completeInventoryCount } from "../dist/modules/inventory/inventory-count.service.js";
 import { createSupplier, receiveGoods } from "../dist/modules/purchasing/purchasing.service.js";
 import { createSupplierInvoice } from "../dist/modules/purchasing/supplier-payables.service.js";
+import { reverseJournalEntry } from "../dist/modules/finance/accounting.service.js";
 import { journalEntries, journalLines, inventoryBalances, inventoryMovements, ledgerAccounts } from "../dist/db/schema.js";
 
 test("opening, shrinkage, count variance, receipt and invoice matching post balanced journals", async () => {
@@ -80,6 +81,57 @@ test("inventory journal failure rolls back the stock movement and balance", asyn
     const movements = await db.select().from(inventoryMovements).where(sql`business_id = ${context.businessId} and store_id = ${context.storeId} and product_id = ${product.id}`);
     assert.equal(balances.length, 0);
     assert.equal(movements.length, 0);
+  } finally {
+    await close();
+  }
+});
+
+
+test("opening-stock adjustment notes post to Opening Balance Equity while ordinary adjustments remain count variance", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const userId = randomUUID();
+    await syncSupabaseIdentity(db, { id: userId, email: "opening-adjustment-" + suffix + "@example.test", displayName: "Opening Adjustment Tester", emailVerifiedAt: new Date() });
+    const workspace = await createBusinessWorkspace(db, { ownerUserId: userId, businessName: "Opening Adjustment Mart", storeName: "Main Store", storeCode: "OA-" + suffix.slice(0, 6) });
+    const context = await resolveBusinessContext(db, { userId, businessId: workspace.business.id, storeId: workspace.store.id });
+    const product = await createProduct(db, context, { sku: "OA-" + suffix.slice(0, 8), name: "Initial stock item", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 5000 });
+
+    const opening = await recordInventoryMovement(db, context, {
+      productId: product.id, movementType: "adjustment", quantityDeltaMicros: 2_000_000,
+      unitCostMinor: 5000, idempotencyKey: "opening-adjustment-" + suffix, note: "Opening stock entry"
+    });
+    const regular = await recordInventoryMovement(db, context, {
+      productId: product.id, movementType: "adjustment", quantityDeltaMicros: 1_000_000,
+      unitCostMinor: 5000, idempotencyKey: "regular-adjustment-" + suffix, note: "Physical recount correction"
+    });
+    const entries = await db.select().from(journalEntries);
+    const lines = await db.select().from(journalLines);
+    const accounts = await db.select().from(ledgerAccounts);
+    const codeById = new Map(accounts.map(account => [account.id, account.code]));
+    const journalLinesFor = (sourceId) => {
+      const entry = entries.find(row => row.sourceId === sourceId && row.sourceType === "inventory_movement");
+      assert.ok(entry);
+      return lines.filter(line => line.journalEntryId === entry.id).map(line => ({
+        code: codeById.get(line.accountId), debit: line.debitMinor, credit: line.creditMinor
+      }));
+    };
+    assert.deepEqual(journalLinesFor(opening.movement.id).sort((a,b) => a.code.localeCompare(b.code)), [
+      { code: "1200", debit: 10000, credit: 0 }, { code: "3005", debit: 0, credit: 10000 }
+    ]);
+    assert.deepEqual(journalLinesFor(regular.movement.id).sort((a,b) => a.code.localeCompare(b.code)), [
+      { code: "1200", debit: 5000, credit: 0 }, { code: "5050", debit: 0, credit: 5000 }
+    ]);
+
+    const openingEntry = entries.find(row => row.sourceId === opening.movement.id && row.sourceType === "inventory_movement");
+    const reversal = await reverseJournalEntry(db, context, openingEntry.id);
+    assert.equal(reversal.entry.reversalOfId, openingEntry.id);
+    const afterEntries = await db.select().from(journalEntries);
+    const afterLines = await db.select().from(journalLines);
+    for (const entry of afterEntries) {
+      const entryLines = afterLines.filter(line => line.journalEntryId === entry.id);
+      assert.equal(entryLines.reduce((sum, line) => sum + BigInt(line.debitMinor), 0n), entryLines.reduce((sum, line) => sum + BigInt(line.creditMinor), 0n));
+    }
   } finally {
     await close();
   }

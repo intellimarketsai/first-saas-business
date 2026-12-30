@@ -119,7 +119,7 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
   }
   const categoryKey = (name: string) => name.trim().toLowerCase();
   const rowResults: Array<{ row: number; status: "created" | "skipped_duplicate" | "error"; productId?: string; message?: string } | null> = items.map(() => null);
-  const normalizedRows: Array<{ index: number; row: number; item: ProductImportRow; product: ReturnType<typeof validateProductInput>; categoryName: string | null; stockMicros: number; valueMinor: number }> = [];
+  const normalizedRows: Array<{ index: number; row: number; item: ProductImportRow; product: ReturnType<typeof validateProductInput>; categoryName: string | null; categoryId: string | null; stockMicros: number; valueMinor: number }> = [];
   const skuSet = new Set<string>();
   const barcodeSet = new Set<string>();
 
@@ -201,7 +201,7 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
       if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new CatalogueValidationError("Inventory valuation exceeds the supported integer-paise range.");
       skuSet.add(skuKey);
       for (const barcode of product.barcodes) barcodeSet.add(barcode);
-      normalizedRows.push({ index, row, item, product, categoryName, stockMicros, valueMinor: Number(value) });
+      normalizedRows.push({ index, row, item, product, categoryName, categoryId, stockMicros, valueMinor: Number(value) });
     } catch (error) {
       rowResults[index] = { row, status: "error", message: getImportErrorMessage(error) };
     }
@@ -243,15 +243,18 @@ export async function importProductsWithOpeningStock(db: any, context: RetailBus
     }
 
     for (const entry of normalizedRows) {
-      const { item, product, categoryName, stockMicros, valueMinor } = entry;
+      const { item, product, categoryName, categoryId, stockMicros, valueMinor } = entry;
       const productId = randomUUID();
       const existingCategory = categoryName ? categoryIds.get(categoryKey(categoryName)) : undefined;
       const plannedCategory = categoryName ? plannedCategories.get(categoryKey(categoryName)) : undefined;
-      const categoryExpression = existingCategory || !plannedCategory
-        ? (existingCategory?.id ? "?" : "NULL")
-        : "(SELECT id FROM product_categories WHERE business_id = ? AND lower(name) = ? AND is_active = 1 LIMIT 1)";
+      const categoryExpression = existingCategory?.id || (!categoryName && categoryId)
+        ? "?"
+        : plannedCategory
+          ? "(SELECT id FROM product_categories WHERE business_id = ? AND lower(name) = ? AND is_active = 1 LIMIT 1)"
+          : "NULL";
       const productArgs: any[] = [productId, context.businessId];
       if (existingCategory?.id) productArgs.push(existingCategory.id);
+      else if (!categoryName && categoryId) productArgs.push(categoryId);
       else if (plannedCategory) productArgs.push(context.businessId, categoryKey(categoryName!));
       productArgs.push(product.sku, product.name, item.description?.trim() || null, product.brand, product.hsnCode,
         product.mrpMinor, product.baseUnit, 1_000_000, item.sellingPriceMinor, product.costPriceMinor, product.taxRateBps);

@@ -34,12 +34,6 @@ test("opening, shrinkage, count variance, receipt and invoice matching post bala
     await recordInventoryCountItem(db, context, count.count.id, product.id, 13_000_000);
     await completeInventoryCount(db, context, count.count.id);
 
-    const importedProducts = await db.select().from(products);
-    assert.equal(importedProducts.length, 2);
-    assert.ok(importedProducts.every(product => product.baseUnit === "each"));
-    assert.equal(importedProducts[0].categoryId, importedProducts[1].categoryId);
-    const importedCategories = await db.select().from(productCategories);
-    assert.equal(importedCategories.filter(category => category.name.toLowerCase() === "fresh produce").length, 1);
     const entries = await db.select().from(journalEntries);
     const lines = await db.select().from(journalLines);
     for (const entry of entries) {
@@ -157,9 +151,15 @@ test("CSV bulk import creates opening stock and posts Inventory Asset against Op
       { sku: "CSV-" + suffix.slice(0, 8), name: "Duplicate SKU", baseUnit: "each", sellingPriceMinor: 1000, costPriceMinor: 500, openingStockMicros: 0, categoryName: "fresh produce", sourceRow: 3 },
       { sku: "CSV-SECOND-" + suffix.slice(0, 5), name: "Imported Lentils", baseUnit: "pieces", sellingPriceMinor: 1200, costPriceMinor: 700, openingStockMicros: 0, categoryName: "FRESH PRODUCE", sourceRow: 4 }
     ]);
-    assert.equal(result.created, 1);
+    assert.equal(result.created, 2);
     assert.equal(result.skipped, 1);
     assert.equal(result.failed, 0);
+    const importedProducts = await db.select().from(products);
+    assert.equal(importedProducts.length, 2);
+    assert.ok(importedProducts.every(product => product.baseUnit === "each"));
+    assert.equal(importedProducts[0].categoryId, importedProducts[1].categoryId);
+    const importedCategories = await db.select().from(productCategories);
+    assert.equal(importedCategories.filter(category => category.name.toLowerCase() === "fresh produce").length, 1);
     const entries = await db.select().from(journalEntries);
     const lines = await db.select().from(journalLines);
     const accounts = await db.select().from(ledgerAccounts);

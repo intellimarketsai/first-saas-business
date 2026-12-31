@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "ai-bos-api-worker",
+  "name": "first-saas-business",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-25",
   "compatibility_flags": [

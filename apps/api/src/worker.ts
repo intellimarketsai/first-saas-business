@@ -252,6 +252,7 @@ async function resolveContext(
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
+    if (isNewYearPromoActive(now, env.NEW_YEAR_PROMO_ENABLED)) return context;
     if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
       const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
         ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
@@ -398,6 +399,24 @@ app.use("*", async (c, next) => {
   }
   c.set("identity", identity);
   await next();
+});
+
+app.use("*", async (c, next) => {
+  const path = c.req.path;
+  const businessId = c.req.header("x-business-id");
+  if (!businessId || path === "/business-context" || path === "/business-profile" ||
+      path === "/businesses" || path.startsWith("/auth/") || path.startsWith("/webhooks/") ||
+      path.startsWith("/saas/") || path.startsWith("/setup/")) return next();
+  try {
+    const context = await resolveContext(
+      c.env, c.get("identity"), businessId, c.req.header("x-store-id"),
+      { enforceSubscription: true }
+    );
+    c.set("businessContext", context);
+    await next();
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
 });
 
 app.use("/business-context", businessContextMiddleware());
@@ -713,7 +732,7 @@ app.post("/products", async (c) => {
       return c.json({ error: "A valid product payload with integer paise prices is required." }, 400);
     }
     const context = c.get("businessContext");
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     const product = await createProduct(getDatabase(c.env).db, context, body as any);
     return c.json({ product }, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
@@ -742,7 +761,7 @@ app.post("/products/import", async (c) => {
       }
     }
     const context = c.get("businessContext");
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -788,7 +807,7 @@ app.post("/products/import-batch", async (c) => {
           openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
       }
     });
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await importProductsWithOpeningStock(getDatabase(c.env).db, context, items), 200);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -925,7 +944,7 @@ app.post("/businesses/:businessId/stores", async (c) => {
     if (!isObjectBody(body) || typeof body.code !== "string" || typeof body.name !== "string") return c.json({ error: "Store code and name are required." }, 400);
     const context = await workerContext(c);
     if (context.businessId !== c.req.param("businessId")) throw new BusinessAccessDeniedError();
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "stores");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "stores", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json({ store: await createStore(getDatabase(c.env).db, context, body as StoreInput) }, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -985,7 +1004,7 @@ app.post("/team/members", async (c) => {
     if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
         !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid team membership payload is required." }, 400);
     const context = await workerContext(c);
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await addTeamMember(getDatabase(c.env).db, context, body as any), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -995,7 +1014,7 @@ app.post("/team/invitations", async (c) => {
     if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
         !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid invitation payload is required." }, 400);
     const context = await workerContext(c);
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     if (!c.env.SUPABASE_SERVICE_ROLE_KEY) return c.json({ error: "Supabase invitation service is not configured." }, 503);
     const origin = c.req.header("origin");
     const inviteOrigin = origin && getAllowedOrigins(c.env).includes(origin) ? origin : getAllowedOrigins(c.env)[0];

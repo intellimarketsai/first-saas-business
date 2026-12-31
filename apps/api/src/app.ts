@@ -10,6 +10,7 @@ import cors from "@fastify/cors";
 import { createRequestRateLimiter } from "./security.js";
 import { createDatabase } from "./db/client.js";
 import { businessSubscriptions } from "./db/schema.js";
+import { getNewYearPromoState, isNewYearPromoActive } from "./modules/saas/new-year-promo.js";
 import {
   BusinessAccessDeniedError,
   BusinessProvisioningError, StoreManagementValidationError, StoreManagementConflictError,
@@ -119,6 +120,7 @@ async function authorizedBusinessContext(
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
+    if (isNewYearPromoActive(now, process.env.NEW_YEAR_PROMO_ENABLED)) return context;
     if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
       const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) && ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
       await database.db.update(businessSubscriptions).set({
@@ -1665,6 +1667,14 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
     }
   });
 
+  app.get("/saas/promo", async (request, reply) => {
+    const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
+    try {
+      const database = await getDatabase();
+      const context = await authorizedBusinessContext(database, identity, request);
+      return { ...getNewYearPromoState(new Date(), process.env.NEW_YEAR_PROMO_ENABLED), businessId: context.businessId };
+    } catch (error) { return sendDomainError(reply, error); }
+  });
   app.get("/saas/plans", async (request, reply) => {
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken); if (!identity) return reply;
     try { const database=await getDatabase(); const context=await authorizedBusinessContext(database,identity,request); return {plans:await listSubscriptionPlans(database.db),businessId:context.businessId}; }

@@ -10,6 +10,7 @@ import { useBusinessContext } from "./business-context";
 
 type Business = { id: string; name: string; roleKey: string; currencyCode: string; timeZone: string };
 type Store = { id: string; name: string; code: string; timeZone: string };
+type PromoState = { active: boolean; endAt: string; remainingDays: number };
 
 const navigation = [
   { href: "/dashboard", label: "Overview", icon: "◫" },
@@ -41,6 +42,7 @@ export function DashboardShell({ children, title, description }: {
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [promo, setPromo] = useState<PromoState | null>(null);
 
   useEffect(() => {
     if (!contextReady) return;
@@ -75,6 +77,19 @@ export function DashboardShell({ children, title, description }: {
     });
     return () => { active = false; };
   }, [businessId, contextReady, setSelection, storeId]);
+
+  useEffect(() => {
+    if (!contextReady || !businessId) { setPromo(null); return; }
+    let mounted = true;
+    const refreshPromo = () => {
+      apiRequest<PromoState>("/saas/promo", { businessId })
+        .then((result) => { if (mounted) setPromo(result); })
+        .catch(() => { if (mounted) setPromo(null); });
+    };
+    refreshPromo();
+    const timer = window.setInterval(refreshPromo, 60000);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, [businessId, contextReady]);
 
   useEffect(() => {
     if (!contextReady || !businessId) return;
@@ -125,6 +140,7 @@ export function DashboardShell({ children, title, description }: {
               </select></label>
             </div>
           </header>
+          {promo?.active && <div className="app-promo-banner" role="status"><strong>✦ New Year Launch Offer Active:</strong> Free Scale (Unlimited) access until 1 Feb 2027 <span>{promo.remainingDays} days remaining</span></div>}
           {error && <div className="inline-error">{error}</div>}
           {loading || !selectedBusiness ? <div className="panel loading-panel">Loading workspace…</div> :
             !selectedStore ? <div className="panel empty-state"><h2>No accessible store</h2><p>Ask a business administrator to assign store access.</p></div> :

@@ -13,7 +13,7 @@ test("SaaS subscriptions provision Starter, enforce quotas, support a one-time t
   const workspace=await createBusinessWorkspace(db,{ownerUserId:userId,businessName:"SaaS Test Mart",storeName:"Main",storeCode:`S-${suffix.slice(0,6)}`});
   const context=await resolveBusinessContext(db,{userId,businessId:workspace.business.id});
   const overview=await getSubscriptionOverview(db,context,{promoEnabled:"false"});assert.equal(overview.plan.code,"starter");assert.equal(overview.usage.stores,1);
-  await assert.rejects(assertPlanCapacity(db,workspace.business.id,"stores"),SubscriptionConflictError);
+  await assert.rejects(assertPlanCapacity(db,workspace.business.id,"stores",1,{promoEnabled:"false"}),SubscriptionConflictError);
   const trial=await startSubscriptionTrial(db,context);assert.equal(trial.status,"trialing");assert.equal(trial.planCode,"growth");
   await assert.rejects(startSubscriptionTrial(db,context),SubscriptionConflictError);
   const request=await requestSubscriptionPlan(db,context,{planCode:"scale",message:"Need additional branches"});assert.equal(request.status,"pending");

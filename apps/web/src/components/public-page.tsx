@@ -3,8 +3,8 @@ import Link from "next/link";
 type Section = { heading: string; paragraphs?: string[]; bullets?: string[] };
 type Action = { label: string; href: string; primary?: boolean };
 
-export function PublicPage({ eyebrow = "KINBU BY TRADIANTQ", title, intro, sections, updated, actions }: {
-  eyebrow?: string; title: string; intro: string; sections: Section[]; updated?: string; actions?: Action[];
+export function PublicPage({ eyebrow = "KINBU BY TRADIANTQ", title, intro, sections, updated, actions, children }: {
+  eyebrow?: string; title: string; intro: string; sections: Section[]; updated?: string; actions?: Action[]; children?: React.ReactNode;
 }) {
   return <main className="public-site">
     <header className="public-header">

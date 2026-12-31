@@ -41,6 +41,7 @@ import {
 import { listLowStockProducts } from "./modules/inventory/inventory-reorder.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { SubscriptionConflictError } from "./modules/saas/subscription.service.js";
+import { getNewYearPromoState, isNewYearPromoActive } from "./modules/saas/new-year-promo.js";
 import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 import { recordInventoryMovement, InventoryConflictError, InsufficientStockError } from "./modules/inventory/inventory.service.js";
 import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";

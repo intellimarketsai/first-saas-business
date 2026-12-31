@@ -31,7 +31,7 @@ function expandGenerated(routes) {
 
 function key(route) { return `${route.method} ${route.path}`; }
 
-test("Hono Worker covers every Fastify runtime route (97/97)", () => {
+test("Hono Worker covers every Fastify runtime route (99/99)", () => {
   const fastifyRoutes = expandGenerated(routeRegistrations(fastify));
   const workerRoutes = expandGenerated(routeRegistrations(worker));
   const fastifySet = new Set(fastifyRoutes.map(key));
@@ -39,11 +39,11 @@ test("Hono Worker covers every Fastify runtime route (97/97)", () => {
   const missing = [...fastifySet].filter((route) => !workerSet.has(route)).sort();
   const extra = [...workerSet].filter((route) => !fastifySet.has(route)).sort();
 
-  assert.equal(fastifyRoutes.length, 97, `Fastify runtime route count changed: ${fastifyRoutes.length}`);
-  assert.equal(fastifySet.size, 97, "Fastify route inventory contains duplicate method/path pairs");
+  assert.equal(fastifyRoutes.length, 99, `Fastify runtime route count changed: ${fastifyRoutes.length}`);
+  assert.equal(fastifySet.size, 99, "Fastify route inventory contains duplicate method/path pairs");
   assert.deepEqual(missing, [], `Worker is missing routes:\n${missing.join("\n")}`);
   assert.deepEqual(extra, [], `Worker has routes absent from Fastify:\n${extra.join("\n")}`);
-  assert.equal(workerSet.size, 97, "Worker runtime route coverage must equal 97");
+  assert.equal(workerSet.size, 99, "Worker runtime route coverage must equal 97");
 });
 
 test("Worker customer and subscription-plan GET responses match Fastify contracts", () => {
@@ -55,6 +55,6 @@ test("Worker customer and subscription-plan GET responses match Fastify contract
   const plansStart = worker.indexOf("app.get(\"/saas/plans\"");
   const plansEnd = worker.indexOf("app.get(\"/saas/subscription\"", plansStart);
   const plansRoute = worker.slice(plansStart, plansEnd);
-  assert.ok(plansRoute.includes("workerContext(c)"));
+  assert.ok(plansRoute.includes("workerContext(c, false, false)"));
   assert.ok(plansRoute.includes("businessId: ctx.businessId"));
 });

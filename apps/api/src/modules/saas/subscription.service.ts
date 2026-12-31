@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { auditEvents, businessSubscriptions, businesses, memberships, products, saasPlans, stores, subscriptionInvoices, subscriptionPlanRequests } from "../../db/schema.js";
 import { BusinessAccessDeniedError } from "../business/business.service.js";
 import { cancelRazorpaySubscription } from "./razorpay.service.js";
+import { getNewYearPromoState, isNewYearPromoActive } from "./new-year-promo.js";
 
 export class SubscriptionValidationError extends Error {
   constructor(message: string) { super(message); this.name = "SubscriptionValidationError"; }
@@ -49,15 +50,31 @@ async function ensureSubscription(db: any, businessId: string) {
 export async function listSubscriptionPlans(db: any) {
   return db.select().from(saasPlans).where(eq(saasPlans.isActive,true)).orderBy(saasPlans.sortOrder);
 }
-export async function getSubscriptionOverview(db: any, context: any) {
+export async function getSubscriptionOverview(
+  db: any,
+  context: any,
+  options: { now?: Date; promoEnabled?: string } = {}
+) {
   if (!context.permissions.includes("billing.manage")) throw new BusinessAccessDeniedError("Billing access is restricted to business owners and administrators.");
-  const subscription = await ensureSubscription(db,context.businessId);
-  const [plan] = await db.select().from(saasPlans).where(eq(saasPlans.id,subscription.planId)).limit(1);
+  const now = options.now ?? new Date();
+  const promo = getNewYearPromoState(now, options.promoEnabled);
+  const subscription = promo.active
+    ? (await db.select().from(businessSubscriptions).where(eq(businessSubscriptions.businessId,context.businessId)).limit(1))[0]
+    : await ensureSubscription(db,context.businessId);
+  if (!subscription) throw new SubscriptionConflictError("The business subscription record is unavailable.");
+  const [storedPlan] = await db.select().from(saasPlans).where(eq(saasPlans.id,subscription.planId)).limit(1);
+  const [scalePlan] = promo.active
+    ? await db.select().from(saasPlans).where(eq(saasPlans.code,"scale")).limit(1)
+    : [undefined];
+  const plan = promo.active && scalePlan
+    ? { ...scalePlan, featureFlags: [...new Set([...(scalePlan.featureFlags ?? []), "crm"])] }
+    : storedPlan;
+  if (!plan) throw new SubscriptionConflictError("The effective subscription plan is unavailable.");
   const [storesCount] = await db.select({count:sql<number>`count(*)`}).from(stores).where(and(eq(stores.businessId,context.businessId),eq(stores.isActive,true)));
   const [usersCount] = await db.select({count:sql<number>`count(*)`}).from(memberships).where(and(eq(memberships.businessId,context.businessId),sql`${memberships.status} IN ('active','invited')`));
   const [productsCount] = await db.select({count:sql<number>`count(*)`}).from(products).where(and(eq(products.businessId,context.businessId),eq(products.isActive,true)));
   const requests = await db.select({id:subscriptionPlanRequests.id,status:subscriptionPlanRequests.status,message:subscriptionPlanRequests.message,createdAt:subscriptionPlanRequests.createdAt,planName:saasPlans.name,planCode:saasPlans.code}).from(subscriptionPlanRequests).innerJoin(saasPlans,eq(subscriptionPlanRequests.requestedPlanId,saasPlans.id)).where(eq(subscriptionPlanRequests.businessId,context.businessId)).orderBy(desc(subscriptionPlanRequests.createdAt)).limit(10);
-  return {subscription,plan,usage:{stores:Number(storesCount.count),users:Number(usersCount.count),products:Number(productsCount.count)},requests};
+  return {subscription,plan,promo,usage:{stores:Number(storesCount.count),users:Number(usersCount.count),products:Number(productsCount.count)},requests};
 }
 export async function listSubscriptionInvoices(db:any,context:any) {
   if (!context.permissions.includes("billing.manage")) throw new SubscriptionValidationError("Billing access is restricted to business owners and administrators.");
@@ -129,10 +146,25 @@ export async function reactivateSubscription(db:any,context:any) {
   });
   return {cancelAtPeriodEnd:false};
 }
-export async function assertPlanCapacity(db:any,businessId:string,resource:"stores"|"users"|"products",additional=1) {
-  const subscription=await ensureSubscription(db,businessId);
-  if(!subscription || !["active","trialing"].includes(subscription.status) && !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > new Date())) throw new SubscriptionConflictError("The business subscription is not active. Contact billing support to restore access.");
-  const [plan]=await db.select().from(saasPlans).where(eq(saasPlans.id,subscription.planId)).limit(1);
+export async function assertPlanCapacity(
+  db:any,
+  businessId:string,
+  resource:"stores"|"users"|"products",
+  additional=1,
+  options: { now?: Date; promoEnabled?: string } = {}
+) {
+  const now = options.now ?? new Date();
+  const promoActive = isNewYearPromoActive(now, options.promoEnabled);
+  let plan: any;
+  if (promoActive) {
+    [plan] = await db.select().from(saasPlans).where(eq(saasPlans.code,"scale")).limit(1);
+    if (!plan) throw new SubscriptionConflictError("The Scale promo entitlement is not configured.");
+  } else {
+    const subscription=await ensureSubscription(db,businessId);
+    if(!subscription || !["active","trialing"].includes(subscription.status) && !(subscription.status === "past_due" && subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt > now)) throw new SubscriptionConflictError("The business subscription is not active. Contact billing support to restore access.");
+    [plan]=await db.select().from(saasPlans).where(eq(saasPlans.id,subscription.planId)).limit(1);
+  }
+  if (!plan) throw new SubscriptionConflictError("The effective subscription plan is unavailable.");
   const limit=resource==="stores"?plan.maxStores:resource==="users"?plan.maxUsers:plan.maxProducts;
   if(limit===null || limit===undefined) return;
   const table=resource==="stores"?stores:resource==="users"?memberships:products;

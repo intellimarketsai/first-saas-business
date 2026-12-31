@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { NewYearPromoBanner } from "@/components/new-year-promo";
 
 const items = [
   { id: "oil", name: "Cooking Oil 1L", price: 145, note: "Everyday essentials" },
@@ -45,7 +46,7 @@ export default function HomePage() {
     <section className="public-hero">
       <div className="public-hero-inner">
         <div>
-          <span className="public-kicker">RETAIL OPERATIONS, CONNECTED</span>
+          <NewYearPromoBanner compact /><span className="public-kicker">RETAIL OPERATIONS, CONNECTED</span>
           <h1>Your store runs better when everything works together.</h1>
           <p className="public-hero-copy">Kinbu brings checkout, stock, purchasing, finance and your team into one retail Business OS — designed for the pace of everyday stores.</p>
           <div className="public-hero-actions"><Link className="public-hero-primary" href="/signup">Get Started</Link><a className="public-hero-secondary" href="#quick-bill">Try Live Demo ↓</a></div>

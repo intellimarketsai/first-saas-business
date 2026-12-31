@@ -41,6 +41,7 @@ import {
 import { listLowStockProducts } from "./modules/inventory/inventory-reorder.service.js";
 import { getBusinessIntelligence, getDailySummary, ReportValidationError } from "./modules/reports/reports.service.js";
 import { SubscriptionConflictError } from "./modules/saas/subscription.service.js";
+import { getNewYearPromoState, isNewYearPromoActive } from "./modules/saas/new-year-promo.js";
 import { createSale, SaleConflictError, SaleValidationError } from "./modules/sales/sales.service.js";
 import { recordInventoryMovement, InventoryConflictError, InsufficientStockError } from "./modules/inventory/inventory.service.js";
 import { receiveGoods, PurchaseConflictError, PurchaseValidationError } from "./modules/purchasing/purchasing.service.js";
@@ -94,6 +95,7 @@ export type WorkerBindings = {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  NEW_YEAR_PROMO_ENABLED?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_MODE?: "test" | "live";
@@ -252,6 +254,7 @@ async function resolveContext(
     const [subscription] = await database.db.select().from(businessSubscriptions)
       .where(eq(businessSubscriptions.businessId, businessId)).limit(1);
     const now = new Date();
+    if (isNewYearPromoActive(now, env.NEW_YEAR_PROMO_ENABLED)) return context;
     if (subscription?.status === "trialing" && subscription.trialEndsAt && subscription.trialEndsAt <= now) {
       const hasMandate = subscription.provider === "razorpay" && Boolean(subscription.providerSubscriptionId) &&
         ["authenticated", "active", "pending", "halted"].includes(subscription.providerStatus ?? "");
@@ -381,7 +384,7 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
-  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
+  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/promo-status" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
 
   const token = readBearerToken(c.req.header("authorization"));
   if (!token) return c.json({ error: "A bearer access token is required." }, 401);
@@ -400,6 +403,24 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+app.use("*", async (c, next) => {
+  const path = c.req.path;
+  const businessId = c.req.header("x-business-id");
+  if (!businessId || path === "/business-context" || path === "/business-profile" ||
+      path === "/businesses" || path.startsWith("/auth/") || path.startsWith("/webhooks/") ||
+      path.startsWith("/saas/") || path.startsWith("/setup/")) return next();
+  try {
+    const context = await resolveContext(
+      c.env, c.get("identity"), businessId, c.req.header("x-store-id"),
+      { enforceSubscription: true }
+    );
+    c.set("businessContext", context);
+    await next();
+  } catch (error) {
+    return sendDomainError(error, c.get("requestId") as string);
+  }
+});
+
 app.use("/business-context", businessContextMiddleware());
 app.use("/products", businessContextMiddleware({ enforceSubscription: true }));
 app.use("/product-categories", businessContextMiddleware({ enforceSubscription: true }));
@@ -408,6 +429,8 @@ app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, 
 app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+
+app.get("/promo-status", (c) => c.json(getNewYearPromoState(new Date(), c.env.NEW_YEAR_PROMO_ENABLED)));
 
 app.get("/health", (c) => c.json({
   status: "ok", service: "kinbu-api-worker", version: "0.1.0"
@@ -661,7 +684,7 @@ app.post("/accounting/journals/:entryId/reverse", async (c) => {
 
 /* Phase 2 Batch B — remaining Fastify write domains.
    All operations delegate to the existing audited domain services. */
-async function workerContext(c: any, requireStore = false, enforceSubscription = false) {
+async function workerContext(c: any, requireStore = false, enforceSubscription = true) {
   return resolveContext(
     c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
     { requireStore, enforceSubscription }
@@ -713,7 +736,7 @@ app.post("/products", async (c) => {
       return c.json({ error: "A valid product payload with integer paise prices is required." }, 400);
     }
     const context = c.get("businessContext");
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     const product = await createProduct(getDatabase(c.env).db, context, body as any);
     return c.json({ product }, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
@@ -742,7 +765,7 @@ app.post("/products/import", async (c) => {
       }
     }
     const context = c.get("businessContext");
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", body.items.length, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await importProducts(getDatabase(c.env).db, context, body.items as any));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -788,7 +811,7 @@ app.post("/products/import-batch", async (c) => {
           openingStockMicros: 0, sourceRow, _conversionError: error instanceof Error ? error.message : "Invalid CSV row." };
       }
     });
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length);
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "products", items.length, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await importProductsWithOpeningStock(getDatabase(c.env).db, context, items), 200);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -925,7 +948,7 @@ app.post("/businesses/:businessId/stores", async (c) => {
     if (!isObjectBody(body) || typeof body.code !== "string" || typeof body.name !== "string") return c.json({ error: "Store code and name are required." }, 400);
     const context = await workerContext(c);
     if (context.businessId !== c.req.param("businessId")) throw new BusinessAccessDeniedError();
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "stores");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "stores", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json({ store: await createStore(getDatabase(c.env).db, context, body as StoreInput) }, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -942,14 +965,14 @@ app.put("/business-profile", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one business profile field is required." }, 400);
-    return c.json({ business: await updateBusinessProfile(getDatabase(c.env).db, await workerContext(c), body as any) });
+    return c.json({ business: await updateBusinessProfile(getDatabase(c.env).db, await workerContext(c, false, false), body as any) });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.put("/setup/steps/:stepKey", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !isObjectBody(body.payload)) return c.json({ error: "A setup step payload object is required." }, 400);
-    return c.json(await saveSetupStep(getDatabase(c.env).db, await workerContext(c), c.req.param("stepKey"), body.payload));
+    return c.json(await saveSetupStep(getDatabase(c.env).db, await workerContext(c, false, false), c.req.param("stepKey"), body.payload));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -985,7 +1008,7 @@ app.post("/team/members", async (c) => {
     if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
         !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid team membership payload is required." }, 400);
     const context = await workerContext(c);
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     return c.json(await addTeamMember(getDatabase(c.env).db, context, body as any), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
@@ -995,7 +1018,7 @@ app.post("/team/invitations", async (c) => {
     if (!isObjectBody(body) || typeof body.email !== "string" || typeof body.roleKey !== "string" ||
         !["all_stores", "selected_stores"].includes(body.storeAccessMode)) return c.json({ error: "A valid invitation payload is required." }, 400);
     const context = await workerContext(c);
-    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users");
+    await assertPlanCapacity(getDatabase(c.env).db, context.businessId, "users", 1, { now: new Date(), promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED });
     if (!c.env.SUPABASE_SERVICE_ROLE_KEY) return c.json({ error: "Supabase invitation service is not configured." }, 503);
     const origin = c.req.header("origin");
     const inviteOrigin = origin && getAllowedOrigins(c.env).includes(origin) ? origin : getAllowedOrigins(c.env)[0];
@@ -1036,26 +1059,26 @@ app.post("/saas/checkout", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !["starter", "growth", "scale"].includes(body.planCode)) return c.json({ error: "Select a valid subscription plan." }, 400);
-    return c.json(await createRazorpaySubscription(getDatabase(c.env).db, await workerContext(c), body.planCode, razorpayEnv(c.env)), 201);
+    return c.json(await createRazorpaySubscription(getDatabase(c.env).db, await workerContext(c, false, false), body.planCode, razorpayEnv(c.env)), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/trial", async (c) => {
-  try { return c.json(await startSubscriptionTrial(getDatabase(c.env).db, await workerContext(c)), 201); }
+  try { return c.json(await startSubscriptionTrial(getDatabase(c.env).db, await workerContext(c, false, false)), 201); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/plan-requests", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.planCode !== "string") return c.json({ error: "A plan code is required." }, 400);
-    return c.json(await requestSubscriptionPlan(getDatabase(c.env).db, await workerContext(c), body as any), 201);
+    return c.json(await requestSubscriptionPlan(getDatabase(c.env).db, await workerContext(c, false, false), body as any), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/cancel", async (c) => {
-  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c), razorpayEnv(c.env))); }
+  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c, false, false), razorpayEnv(c.env))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/reactivate", async (c) => {
-  try { return c.json(await reactivateSubscription(getDatabase(c.env).db, await workerContext(c))); }
+  try { return c.json(await reactivateSubscription(getDatabase(c.env).db, await workerContext(c, false, false))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -1199,20 +1222,26 @@ app.get("/team/members", async (c) => {
   try { const ctx = await workerContext(c); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ members: await listTeamMembers(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
+app.get("/saas/promo", async (c) => {
+  try {
+    const ctx = await workerContext(c, false, false);
+    return c.json({ ...getNewYearPromoState(new Date(), c.env.NEW_YEAR_PROMO_ENABLED), businessId: ctx.businessId });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
 app.get("/saas/plans", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
+  try { const ctx = await workerContext(c, false, false); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/subscription", async (c) => {
-  try { const ctx = await workerContext(c); return c.json(await getSubscriptionOverview(getDatabase(c.env).db, ctx)); }
+  try { const ctx = await workerContext(c, false, false); return c.json(await getSubscriptionOverview(getDatabase(c.env).db, ctx, { promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED })); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/invoices", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ invoices: await listSubscriptionInvoices(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, false, false); return c.json({ invoices: await listSubscriptionInvoices(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/setup/readiness", async (c) => {
-  try { const ctx = await workerContext(c); return c.json(await getSetupReadiness(getDatabase(c.env).db, ctx)); }
+  try { const ctx = await workerContext(c, false, false); return c.json(await getSetupReadiness(getDatabase(c.env).db, ctx)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/supplier-invoices", async (c) => {

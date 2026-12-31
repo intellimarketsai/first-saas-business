@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicPage } from "@/components/public-page";
+import { NewYearPromoBanner, NewYearPromoTag } from "@/components/new-year-promo";
 
 export const metadata: Metadata = { title: "Kinbu Pricing — Starter, Growth and Scale Plans", alternates: { canonical: "/pricing" } };
 
@@ -25,9 +26,10 @@ const faqs = [
 export default function PricingPage() {
   return <PublicPage eyebrow="KINBU PLANS" title="Pricing that grows with your operation" intro="Choose a Kinbu Business OS plan for your retail business. All prices are in Indian Rupees (INR); applicable taxes are shown at checkout." actions={[{ label: "Create an account", href: "/signup", primary: true }, { label: "Sign in", href: "/login" }]} sections={[]}>
     <div className="pricing-wrap">
+      <NewYearPromoBanner />
       <div className="pricing-cards">{plans.map(plan => <article className={`pricing-card ${plan.popular ? "popular" : ""}`} key={plan.name}>
         {plan.popular && <span className="pricing-badge">MOST POPULAR</span>}
-        <h2>{plan.name}</h2><div className="price">{plan.price}<small>{plan.period}</small></div><p>{plan.detail}</p>
+        <h2>{plan.name}</h2>{plan.name === "Scale" && <NewYearPromoTag />}<div className="price">{plan.price}<small>{plan.period}</small></div><p>{plan.detail}</p>
         <ul>{plan.bullets.map(item => <li key={item}>{item}</li>)}</ul><Link href="/signup">Choose {plan.name}</Link>
       </article>)}</div>
       <section className="public-section-wrap" style={{width:"100%",padding:"64px 0 0"}}>

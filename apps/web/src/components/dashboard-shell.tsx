@@ -99,7 +99,7 @@ export function DashboardShell({ children, title, description }: {
     <AuthGate>
       <div className="app-shell">
         <aside className="app-sidebar">
-          <Link href="/dashboard" className="app-brand"><span className="app-brand-mark">B</span><span>Business OS</span></Link>
+          <Link href="/dashboard" className="app-brand"><span className="app-brand-mark">K</span><span>Kinbu — Business OS</span></Link>
           <div className="sidebar-caption">WORKSPACE</div>
           <nav className="app-nav">
             {navigation.filter((item) => !("permission" in item) || !item.permission || permissions.includes(item.permission)).map((item) => (
@@ -109,7 +109,7 @@ export function DashboardShell({ children, title, description }: {
             ))}
           </nav>
           <div className="sidebar-bottom">
-            <div className="environment-label"><span className="environment-dot" />Development workspace</div>
+            <div className="environment-label"><span className="environment-dot" />Kinbu workspace</div>
             <button className="text-button" onClick={signOut}>Sign out</button>
           </div>
         </aside>

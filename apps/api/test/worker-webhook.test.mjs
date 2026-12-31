@@ -10,7 +10,7 @@ const env = {
   WEB_ORIGINS: "http://localhost:3000",
   APP_ENV: "test",
   RAZORPAY_WEBHOOK_TEST_MODE: "true",
-  RAZORPAY_WEBHOOK_TEST_SECRET: secret
+  RAZORPAY_WEBHOOK_SECRET: secret
 };
 
 test("Razorpay webhook verifies exact raw body in mock mode without bearer auth or DB writes", async () => {

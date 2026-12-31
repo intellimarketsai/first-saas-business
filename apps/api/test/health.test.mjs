@@ -21,7 +21,7 @@ test("GET /health returns the API service status", async () => {
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.json(), {
     status: "ok",
-    service: "ai-bos-api",
+    service: "kinbu-api",
     version: "0.1.0"
   });
 });

@@ -15,6 +15,8 @@ export default function SignupPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : "https://kinbu.tradiantq.com");
+  const emailRedirectTo = `${appUrl}/auth/callback?next=/continue`;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -22,13 +24,13 @@ export default function SignupPage() {
     if (password.length < 12) { setError("Use a password with at least 12 characters."); return; }
     if (password !== confirmPassword) { setError("The passwords do not match."); return; }
     const supabase = getSupabaseClient();
-    if (!supabase) { setError("Authentication is not configured. Please contact your administrator."); return; }
+    if (!supabase) { setError("Authentication is not configured. Please contact info.tradiantq@gmail.com."); return; }
     setLoading(true);
     const { data, error: authError } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(), password,
       options: {
-        data: { full_name: name.trim(), legal_acceptance: { terms_version: "2026-12-24", privacy_version: "2026-12-24", accepted_at: new Date().toISOString() } },
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/continue`
+        data: { full_name: name.trim(), legal_acceptance: { terms_version: "2026-12-30", privacy_version: "2026-12-30", accepted_at: new Date().toISOString() } },
+        emailRedirectTo
       }
     });
     setLoading(false);
@@ -43,7 +45,7 @@ export default function SignupPage() {
     setResending(true); setError("");
     const { error: resendError } = await supabase.auth.resend({
       type: "signup", email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/continue` }
+      options: { emailRedirectTo }
     });
     setResending(false);
     if (resendError) setError(resendError.message);
@@ -52,8 +54,8 @@ export default function SignupPage() {
 
   return (
     <main className="auth-layout">
-      <section className="auth-brand-panel"><Link href="/" className="app-brand"><span className="app-brand-mark">B</span><span>Business OS</span></Link><div><div className="eyebrow light">GET STARTED</div><h1>Your store.<br />One operating system.</h1><p>Create your owner account, verify your email and set up your first business workspace.</p></div><span className="auth-footnote">Authentication is handled by Supabase.</span></section>
-      <section className="auth-form-panel"><form className="auth-card" onSubmit={submit}><div className="eyebrow">CREATE ACCOUNT</div><h2>Sign up</h2><p className="form-intro">Start with your personal owner account.</p>
+      <section className="auth-brand-panel"><Link href="/" className="app-brand"><span className="app-brand-mark">K</span><span>Kinbu — Business OS</span></Link><div><div className="eyebrow light">GET STARTED</div><h1>Your store.<br />One operating system.</h1><p>Create your owner account, verify your email and set up your first business workspace.</p></div><span className="auth-footnote">Kinbu by TradiantQ</span></section>
+      <section className="auth-form-panel"><form className="auth-card" onSubmit={submit}><div className="eyebrow">CREATE ACCOUNT</div><h2>Sign up for Kinbu</h2><p className="form-intro">Start with your business owner account.</p>
         <label className="field"><span>Your name</span><input type="text" autoComplete="name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label className="field"><span>Email address</span><input type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <label className="field"><span>Password (12 characters minimum)</span><input type="password" autoComplete="new-password" minLength={12} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>

@@ -274,7 +274,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
 
   app.get("/health", async () => ({
     status: "ok",
-    service: "ai-bos-api",
+    service: "kinbu-api",
     version: "0.1.0"
   }));
 

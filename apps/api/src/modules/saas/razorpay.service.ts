@@ -160,8 +160,8 @@ function addMonths(date: Date, months: number) {
 }
 export async function processRazorpayWebhook(db: any, input: {
   rawBody: Buffer; signature: string | undefined; eventId: string | undefined;
-}, webhookSecretOverride?: string) {
-  const secret = webhookSecretOverride?.trim() || requiredEnv("RAZORPAY_WEBHOOK_SECRET");
+}, env: Record<string, string | undefined> = process.env) {
+  const secret = requiredEnv("RAZORPAY_WEBHOOK_SECRET", env);
   if (!input.signature || !verifyRazorpayWebhookSignature(input.rawBody, input.signature, secret)) {
     throw new BillingValidationError("Invalid Razorpay webhook signature.");
   }

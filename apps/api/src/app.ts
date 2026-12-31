@@ -243,7 +243,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
   });
   app.addHook("preHandler", async (request, reply) => {
     const route = request.routeOptions.url;
-    if (route === "/health" || route === "/ready" || route === "/webhooks/razorpay") return;
+    if (route === "/health" || route === "/ready" || route === "/promo-status" || route === "/webhooks/razorpay") return;
     const identity = await authenticatedIdentity(request, reply, verifyAccessToken);
     if (!identity) return reply;
   });
@@ -273,6 +273,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       return reply.code(503).send({ error: "Webhook processing is temporarily unavailable." });
     }
   });
+
+  app.get("/promo-status", async () => getNewYearPromoState(new Date(), process.env.NEW_YEAR_PROMO_ENABLED));
 
   app.get("/health", async () => ({
     status: "ok",

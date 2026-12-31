@@ -94,6 +94,7 @@ export type WorkerBindings = {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  NEW_YEAR_PROMO_ENABLED?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
   RAZORPAY_MODE?: "test" | "live";
@@ -382,7 +383,7 @@ app.use("*", async (c, next) => {
 });
 
 app.use("*", async (c, next) => {
-  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
+  if (c.req.path === "/health" || c.req.path === "/ready" || c.req.path === "/promo-status" || c.req.path === "/webhooks/razorpay" || (c.req.path.startsWith("/integrations/hardware/devices/") && c.req.path.endsWith("/heartbeat"))) return next();
 
   const token = readBearerToken(c.req.header("authorization"));
   if (!token) return c.json({ error: "A bearer access token is required." }, 401);
@@ -427,6 +428,8 @@ app.use("/inventory/low-stock", businessContextMiddleware({ requireStore: true, 
 app.use("/inventory/movements", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/business-intelligence", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
 app.use("/reports/daily-summary", businessContextMiddleware({ requireStore: true, enforceSubscription: true }));
+
+app.get("/promo-status", (c) => c.json(getNewYearPromoState(new Date(), c.env.NEW_YEAR_PROMO_ENABLED)));
 
 app.get("/health", (c) => c.json({
   status: "ok", service: "kinbu-api-worker", version: "0.1.0"
@@ -680,7 +683,7 @@ app.post("/accounting/journals/:entryId/reverse", async (c) => {
 
 /* Phase 2 Batch B — remaining Fastify write domains.
    All operations delegate to the existing audited domain services. */
-async function workerContext(c: any, requireStore = false, enforceSubscription = false) {
+async function workerContext(c: any, requireStore = false, enforceSubscription = true) {
   return resolveContext(
     c.env, c.get("identity"), c.req.header("x-business-id"), c.req.header("x-store-id"),
     { requireStore, enforceSubscription }
@@ -961,14 +964,14 @@ app.put("/business-profile", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || Object.keys(body).length === 0) return c.json({ error: "At least one business profile field is required." }, 400);
-    return c.json({ business: await updateBusinessProfile(getDatabase(c.env).db, await workerContext(c), body as any) });
+    return c.json({ business: await updateBusinessProfile(getDatabase(c.env).db, await workerContext(c, false, false), body as any) });
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.put("/setup/steps/:stepKey", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !isObjectBody(body.payload)) return c.json({ error: "A setup step payload object is required." }, 400);
-    return c.json(await saveSetupStep(getDatabase(c.env).db, await workerContext(c), c.req.param("stepKey"), body.payload));
+    return c.json(await saveSetupStep(getDatabase(c.env).db, await workerContext(c, false, false), c.req.param("stepKey"), body.payload));
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -1055,26 +1058,26 @@ app.post("/saas/checkout", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || !["starter", "growth", "scale"].includes(body.planCode)) return c.json({ error: "Select a valid subscription plan." }, 400);
-    return c.json(await createRazorpaySubscription(getDatabase(c.env).db, await workerContext(c), body.planCode, razorpayEnv(c.env)), 201);
+    return c.json(await createRazorpaySubscription(getDatabase(c.env).db, await workerContext(c, false, false), body.planCode, razorpayEnv(c.env)), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/trial", async (c) => {
-  try { return c.json(await startSubscriptionTrial(getDatabase(c.env).db, await workerContext(c)), 201); }
+  try { return c.json(await startSubscriptionTrial(getDatabase(c.env).db, await workerContext(c, false, false)), 201); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/plan-requests", async (c) => {
   try {
     const body = await readJsonBody(c);
     if (!isObjectBody(body) || typeof body.planCode !== "string") return c.json({ error: "A plan code is required." }, 400);
-    return c.json(await requestSubscriptionPlan(getDatabase(c.env).db, await workerContext(c), body as any), 201);
+    return c.json(await requestSubscriptionPlan(getDatabase(c.env).db, await workerContext(c, false, false), body as any), 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/cancel", async (c) => {
-  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c), razorpayEnv(c.env))); }
+  try { return c.json(await cancelSubscriptionAtPeriodEnd(getDatabase(c.env).db, await workerContext(c, false, false), razorpayEnv(c.env))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 app.post("/saas/subscription/reactivate", async (c) => {
-  try { return c.json(await reactivateSubscription(getDatabase(c.env).db, await workerContext(c))); }
+  try { return c.json(await reactivateSubscription(getDatabase(c.env).db, await workerContext(c, false, false))); }
   catch (error) { return sendDomainError(error, c.get("requestId")); }
 });
 
@@ -1218,20 +1221,26 @@ app.get("/team/members", async (c) => {
   try { const ctx = await workerContext(c); const limit = Number(c.req.query("limit") ?? 50), offset = Number(c.req.query("offset") ?? 0); return c.json({ members: await listTeamMembers(getDatabase(c.env).db, ctx, limit, offset) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
+app.get("/saas/promo", async (c) => {
+  try {
+    const ctx = await workerContext(c, false, false);
+    return c.json({ ...getNewYearPromoState(new Date(), c.env.NEW_YEAR_PROMO_ENABLED), businessId: ctx.businessId });
+  } catch (error) { return sendDomainError(error, c.get("requestId")); }
+});
 app.get("/saas/plans", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
+  try { const ctx = await workerContext(c, false, false); return c.json({ plans: await listSubscriptionPlans(getDatabase(c.env).db), businessId: ctx.businessId }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/subscription", async (c) => {
-  try { const ctx = await workerContext(c); return c.json(await getSubscriptionOverview(getDatabase(c.env).db, ctx)); }
+  try { const ctx = await workerContext(c, false, false); return c.json(await getSubscriptionOverview(getDatabase(c.env).db, ctx, { promoEnabled: c.env.NEW_YEAR_PROMO_ENABLED })); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/saas/invoices", async (c) => {
-  try { const ctx = await workerContext(c); return c.json({ invoices: await listSubscriptionInvoices(getDatabase(c.env).db, ctx) }); }
+  try { const ctx = await workerContext(c, false, false); return c.json({ invoices: await listSubscriptionInvoices(getDatabase(c.env).db, ctx) }); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/setup/readiness", async (c) => {
-  try { const ctx = await workerContext(c); return c.json(await getSetupReadiness(getDatabase(c.env).db, ctx)); }
+  try { const ctx = await workerContext(c, false, false); return c.json(await getSetupReadiness(getDatabase(c.env).db, ctx)); }
   catch (e) { return sendDomainError(e, c.get("requestId")); }
 });
 app.get("/supplier-invoices", async (c) => {

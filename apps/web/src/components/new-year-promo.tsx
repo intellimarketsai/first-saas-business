@@ -2,20 +2,22 @@
 
 import { useEffect, useState } from "react";
 
-const START_AT = Date.parse("2027-01-01T00:00:00+05:30");
-const END_AT = Date.parse("2027-02-01T00:00:00+05:30");
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === "development" ? "http://localhost:4000" : "")).replace(/\/$/, "");
 
 function usePromoActive() {
   const [active, setActive] = useState(false);
   useEffect(() => {
-    const check = () => setActive(
-      process.env.NEXT_PUBLIC_NEW_YEAR_PROMO_ENABLED !== "false" &&
-      process.env.NEXT_PUBLIC_NEW_YEAR_PROMO_ENABLED !== "0" &&
-      Date.now() >= START_AT && Date.now() < END_AT
-    );
-    check();
-    const timer = window.setInterval(check, 30000);
-    return () => window.clearInterval(timer);
+    if (!API_BASE_URL) return;
+    let mounted = true;
+    const refresh = () => {
+      fetch(`${API_BASE_URL}/promo-status`, { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null)
+        .then((state: { active?: boolean } | null) => { if (mounted) setActive(state?.active === true); })
+        .catch(() => { if (mounted) setActive(false); });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { mounted = false; window.clearInterval(timer); };
   }, []);
   return active;
 }

@@ -721,7 +721,8 @@ app.post("/businesses", async (c) => {
     await syncSupabaseIdentity(db, identity);
     const workspace = await createBusinessWorkspace(db, {
       ownerUserId: identity.id, businessName: body.businessName, storeName: body.storeName,
-      storeCode: body.storeCode, currencyCode: body.currencyCode, timeZone: body.timeZone,\n      referralCode: typeof body.referral_code === "string" ? body.referral_code : null
+      storeCode: body.storeCode, currencyCode: body.currencyCode, timeZone: body.timeZone,
+      referralCode: typeof body.referral_code === "string" ? body.referral_code : null
     });
     return c.json(workspace, 201);
   } catch (error) { return sendDomainError(error, c.get("requestId")); }

@@ -21,6 +21,10 @@ test("production migration runner applies every ordered SQL migration and is rep
     assert.deepEqual(first.rows.map((row) => String(row.id)), expected);
     const tables = await client.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('businesses','products','hardware_devices','integration_connections') ORDER BY name");
     assert.deepEqual(tables.rows.map((row) => String(row.name)), ["businesses", "hardware_devices", "integration_connections", "products"]);
+    const referralColumn = await client.execute("PRAGMA table_info(businesses)");
+    assert.ok(referralColumn.rows.some((row) => String(row.name) === "referral_code"), "businesses.referral_code must be migrated");
+    const referralIndex = await client.execute("PRAGMA index_list(businesses)");
+    assert.ok(referralIndex.rows.some((row) => String(row.name) === "businesses_referral_code_idx"), "referral code lookup index must exist");
     execFileSync(process.execPath, [runnerPath], { env, stdio: "pipe" });
     const second = await client.execute("SELECT id FROM __app_migrations ORDER BY id");
     assert.deepEqual(second.rows.map((row) => String(row.id)), expected);

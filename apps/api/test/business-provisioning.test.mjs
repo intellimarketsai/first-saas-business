@@ -7,7 +7,8 @@ import {
   listAccessibleStores, listBusinessesForUser, resolveBusinessContext, syncSupabaseIdentity
 } from "../dist/modules/business/business.service.js";
 import { eq } from "drizzle-orm";
-import { users } from "../dist/db/schema.js";
+import { businesses, users } from "../dist/db/schema.js";
+import { normalizeReferralCode } from "../dist/modules/business/business.service.js";
 
 test("business provisioning is atomic and context is scoped to verified Supabase identity", async () => {
   const { db, close } = await createTestDatabase();
@@ -60,6 +61,38 @@ test("business provisioning is atomic and context is scoped to verified Supabase
     assert.equal((await listBusinessesForUser(db, ownerId)).length, 0,
       "inactive users must not receive business metadata");
 
+  } finally {
+    await close();
+  }
+});
+
+test("business referral attribution is optional and normalized before persistence", async () => {
+  const { db, close } = await createTestDatabase();
+  const suffix = randomUUID();
+  try {
+    const ownerId = randomUUID();
+    await syncSupabaseIdentity(db, {
+      id: ownerId, email: `referral-owner-${suffix}@example.test`,
+      displayName: "Referral Owner", emailVerifiedAt: new Date()
+    });
+    const common = {
+      ownerUserId: ownerId, businessName: "Referral Test Store",
+      storeName: "Main Store", storeCode: `R-${suffix.slice(0, 6)}`
+    };
+    const withoutReferral = await createBusinessWorkspace(db, common);
+    assert.equal(withoutReferral.business.referralCode, null);
+
+    const withReferral = await createBusinessWorkspace(db, {
+      ...common, businessName: "Partner Referred Store", storeCode: `P-${suffix.slice(0, 6)}`,
+      referralCode: "  knb-rahul  "
+    });
+    assert.equal(withReferral.business.referralCode, "KNB-RAHUL");
+    assert.equal(normalizeReferralCode("  kNb_rahul!@#  "), "KNB_RAHUL");
+    assert.equal(normalizeReferralCode("   "), null);
+    assert.equal(normalizeReferralCode("abcdefghijklmnopqrstuvwxyz123456789"), "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456");
+    const rows = await db.select({ referralCode: businesses.referralCode }).from(businesses)
+      .where(eq(businesses.id, withReferral.business.id));
+    assert.equal(rows[0].referralCode, "KNB-RAHUL");
   } finally {
     await close();
   }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BusinessContextProvider } from "@/components/business-context";
+import { ReferralAttributionCapture } from "@/components/referral-attribution";
 import "./globals.css";
 
 const siteUrl = "https://kinbu.tradiantq.com";
@@ -20,5 +21,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><BusinessContextProvider>{children}</BusinessContextProvider></body></html>;
+  return <html lang="en"><body><ReferralAttributionCapture /><BusinessContextProvider>{children}</BusinessContextProvider></body></html>;
 }

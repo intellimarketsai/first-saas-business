@@ -340,7 +340,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       await syncSupabaseIdentity(database.db, identity);
       const workspace = await createBusinessWorkspace(database.db, {
         ownerUserId: identity.id,
-        ...request.body
+        ...request.body,
+        referralCode: request.body.referral_code
       });
       return reply.code(201).send(workspace);
     } catch (error) {

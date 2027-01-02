@@ -65,6 +65,12 @@ function makeSlug(name: string, id: string) {
   return `${base || "business"}-${id.slice(0, 8)}`;
 }
 
+export function normalizeReferralCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
+  return normalized || null;
+}
+
 function validateInput(input: { businessName: string; storeName: string; storeCode: string; currencyCode?: string; timeZone?: string; }) {
   const businessName = input.businessName.trim();
   const storeName = input.storeName.trim();
@@ -81,9 +87,10 @@ function validateInput(input: { businessName: string; storeName: string; storeCo
 
 export async function createBusinessWorkspace(db: any, input: {
   ownerUserId: string; businessName: string; storeName: string; storeCode: string;
-  currencyCode?: string; timeZone?: string;
+  currencyCode?: string; timeZone?: string; referralCode?: string | null;
 }) {
   const values = validateInput(input);
+  const referralCode = normalizeReferralCode(input.referralCode);
   const businessId = randomUUID();
   const storeId = randomUUID();
   const membershipId = randomUUID();
@@ -102,7 +109,7 @@ export async function createBusinessWorkspace(db: any, input: {
 
     const [business] = await tx.insert(businesses).values({
       id: businessId, name: values.businessName, slug: makeSlug(values.businessName, businessId),
-      createdByUserId: owner.id, currencyCode: values.currencyCode, timeZone: values.timeZone
+      createdByUserId: owner.id, currencyCode: values.currencyCode, timeZone: values.timeZone, referralCode
     }).returning();
 
     await tx.insert(businessSubscriptions).values({ id: randomUUID(), businessId, planId: "plan_starter", status: "expired", startsAt: now });

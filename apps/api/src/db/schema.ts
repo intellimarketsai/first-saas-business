@@ -37,12 +37,13 @@ export const businesses = sqliteTable("businesses", {
   phone: text("phone"),
   email: text("email"),
   gstin: text("gstin"),
+  referralCode: text("referral_code"),
   currencyCode: text("currency_code").notNull().default("INR"),
   timeZone: text("time_zone").notNull().default("Asia/Kolkata"),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt()
-}, (table) => [uniqueIndex("businesses_slug_unique").on(table.slug)]);
+}, (table) => [uniqueIndex("businesses_slug_unique").on(table.slug), index("businesses_referral_code_idx").on(table.referralCode)]);
 
 export const stores = sqliteTable("stores", {
   id: text("id").primaryKey(),

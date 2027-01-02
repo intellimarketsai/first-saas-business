@@ -27,7 +27,7 @@ function OnboardingForm() {
       if (!active) return;
       if (result.businesses.length) { router.replace("/dashboard"); return; }
       const fullName = auth?.data.user?.user_metadata?.full_name;
-      if (typeof fullName === "string" && fullName.trim()) setBusinessName(fullName.trim() + " Business");
+      if (typeof fullName === "string" && fullName.trim()) setBusinessName(fullName.trim() + "'s Business");
       const metadataReferral = auth?.data.user?.user_metadata?.referral_code;
       let storedReferral = "";
       try { storedReferral = window.sessionStorage.getItem("kinbu_referral_code") ?? ""; } catch { /* optional storage */ }
@@ -49,6 +49,7 @@ function OnboardingForm() {
         method: "POST",
         body: { businessName: businessName.trim(), storeName: storeName.trim(), storeCode: storeCode.trim().toUpperCase(), currencyCode: "INR", timeZone: "Asia/Kolkata", referral_code: referralCode }
       });
+      try { window.sessionStorage.removeItem("kinbu_referral_code"); } catch { /* optional storage */ }
       setSelection(result.business.id, result.store.id);
       router.replace("/setup");
     } catch (reason) {

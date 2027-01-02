@@ -313,6 +313,7 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       storeCode: string;
       currencyCode?: string;
       timeZone?: string;
+      referral_code?: string | null;
     };
   }>("/businesses", {
     schema: {
@@ -325,7 +326,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
           storeName: { type: "string", minLength: 1, maxLength: 180 },
           storeCode: { type: "string", minLength: 1, maxLength: 40 },
           currencyCode: { type: "string", minLength: 3, maxLength: 3 },
-          timeZone: { type: "string", maxLength: 80 }
+          timeZone: { type: "string", maxLength: 80 },
+          referral_code: { type: ["string", "null"], maxLength: 512 }
         }
       }
     }
@@ -338,7 +340,8 @@ export function buildApp(dependencies: { createDatabase?: typeof createDatabase;
       await syncSupabaseIdentity(database.db, identity);
       const workspace = await createBusinessWorkspace(database.db, {
         ownerUserId: identity.id,
-        ...request.body
+        ...request.body,
+        referralCode: request.body.referral_code
       });
       return reply.code(201).send(workspace);
     } catch (error) {

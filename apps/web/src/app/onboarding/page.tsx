@@ -13,6 +13,7 @@ function OnboardingForm() {
   const [businessName, setBusinessName] = useState("");
   const [storeName, setStoreName] = useState("Main Store");
   const [storeCode, setStoreCode] = useState("MAIN");
+  const [referralCode, setReferralCode] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,7 +27,12 @@ function OnboardingForm() {
       if (!active) return;
       if (result.businesses.length) { router.replace("/dashboard"); return; }
       const fullName = auth?.data.user?.user_metadata?.full_name;
-      if (typeof fullName === "string" && fullName.trim()) setBusinessName(`${fullName.trim()}'s Business`);
+      if (typeof fullName === "string" && fullName.trim()) setBusinessName(fullName.trim() + "'s Business");
+      const metadataReferral = auth?.data.user?.user_metadata?.referral_code;
+      let storedReferral = "";
+      try { storedReferral = window.sessionStorage.getItem("kinbu_referral_code") ?? ""; } catch { /* optional storage */ }
+      const referral = typeof metadataReferral === "string" ? metadataReferral : storedReferral;
+      setReferralCode(referral.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32) || null);
       setChecking(false);
     }).catch((reason: unknown) => {
       if (active) { setError(reason instanceof Error ? reason.message : "Unable to verify your onboarding status."); setChecking(false); }
@@ -41,8 +47,9 @@ function OnboardingForm() {
     try {
       const result = await apiRequest<{ business: { id: string }; store: { id: string } }>("/businesses", {
         method: "POST",
-        body: { businessName: businessName.trim(), storeName: storeName.trim(), storeCode: storeCode.trim().toUpperCase(), currencyCode: "INR", timeZone: "Asia/Kolkata" }
+        body: { businessName: businessName.trim(), storeName: storeName.trim(), storeCode: storeCode.trim().toUpperCase(), currencyCode: "INR", timeZone: "Asia/Kolkata", referral_code: referralCode }
       });
+      try { window.sessionStorage.removeItem("kinbu_referral_code"); } catch { /* optional storage */ }
       setSelection(result.business.id, result.store.id);
       router.replace("/setup");
     } catch (reason) {
